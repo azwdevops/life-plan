@@ -84,10 +84,12 @@ export async function getTransactions(
   token: string,
   transaction_type?: TransactionType,
   limit: number = 100,
-  offset: number = 0
+  offset: number = 0,
+  parentGroupName?: string
 ): Promise<TransactionWithItems[]> {
   const params = new URLSearchParams();
   if (transaction_type) params.append("transaction_type", transaction_type);
+  if (parentGroupName) params.append("parent_group_name", parentGroupName);
   params.append("limit", limit.toString());
   params.append("offset", offset.toString());
 

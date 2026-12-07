@@ -23,6 +23,11 @@ import { useCreateTransaction, useTransactions } from "@/lib/hooks/use-transacti
 import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { buildLedgerBreakdown, LedgerBreakdownList } from "@/components/finance/LedgerBreakdownList";
 import { usePersistedPeriodFilter } from "@/lib/hooks/use-persisted-period-filter";
+import {
+  useRecentTransactionsCount,
+  RecentTransactionsControls,
+  RecentTransactionsSection,
+} from "@/components/finance/RecentTransactions";
 import type { LedgerCreate, LedgerGroupCreate } from "@/lib/api/accounts";
 
 function formatKsh(value: number): string {
@@ -44,7 +49,21 @@ function IncomeContent() {
   const { data: groups = [] } = useLedgerGroups();
   const { data: parentGroups = [] } = useParentLedgerGroups();
   const { data: ledgerItems = [] } = useLedgerItems();
-  const { data: incomeTransactions = [], refetch: refetchIncomes, isLoading: isLoadingTransactions } = useTransactions("MONEY_RECEIVED");
+  const {
+    inputValue: recentCountInput,
+    setInputValue: setRecentCountInput,
+    appliedCount: recentCount,
+    apply: applyRecentCount,
+  } = useRecentTransactionsCount(10);
+  const {
+    data: incomeTransactions = [],
+    refetch: refetchIncomes,
+    isLoading: isLoadingTransactions,
+  } = useTransactions("MONEY_RECEIVED", Math.max(100, recentCount));
+  const recentIncomeTransactions = useMemo(
+    () => incomeTransactions.slice(0, recentCount),
+    [incomeTransactions, recentCount]
+  );
   const [expandedIncomeLedgerIds, setExpandedIncomeLedgerIds] = useState<Record<number, boolean>>({});
   const toggleIncomeLedger = (ledgerId: number) =>
     setExpandedIncomeLedgerIds((prev) => ({ ...prev, [ledgerId]: !prev[ledgerId] }));
@@ -499,6 +518,12 @@ function IncomeContent() {
                     </button>
                   </div>
 
+                  <RecentTransactionsControls
+                    inputValue={recentCountInput}
+                    onInputChange={setRecentCountInput}
+                    onRefresh={applyRecentCount}
+                  />
+
                   {periodType === "month" ? (
                     <DatePicker
                       selected={selectedMonthDate}
@@ -574,6 +599,13 @@ function IncomeContent() {
             )}
           </div>
 
+          <RecentTransactionsSection
+            transactions={recentIncomeTransactions}
+            ledgers={ledgers}
+            ledgerItems={ledgerItems}
+            formatValue={formatKsh}
+            isLoading={isLoadingTransactions}
+          />
         </div>
       </main>
 

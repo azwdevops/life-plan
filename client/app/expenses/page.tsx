@@ -18,6 +18,11 @@ import { useTransactions } from "@/lib/hooks/use-transactions";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { usePersistedPeriodFilter, type PeriodType } from "@/lib/hooks/use-persisted-period-filter";
+import {
+  useRecentTransactionsCount,
+  RecentTransactionsControls,
+  RecentTransactionsSection,
+} from "@/components/finance/RecentTransactions";
 
 function formatKsh(value: number): string {
   return value.toLocaleString("en-US", {
@@ -38,7 +43,21 @@ function ExpensesContent() {
   const { data: groups = [] } = useLedgerGroups();
   const { data: parentGroups = [] } = useParentLedgerGroups();
   const { data: ledgerItems = [], refetch: refetchLedgerItems } = useLedgerItems();
-  const { data: expenseTransactions = [], refetch: refetchExpenses, isLoading: isLoadingTransactions } = useTransactions("MONEY_PAID");
+  const {
+    inputValue: recentCountInput,
+    setInputValue: setRecentCountInput,
+    appliedCount: recentCount,
+    apply: applyRecentCount,
+  } = useRecentTransactionsCount(10);
+  const {
+    data: expenseTransactions = [],
+    refetch: refetchExpenses,
+    isLoading: isLoadingTransactions,
+  } = useTransactions("MONEY_PAID", Math.max(100, recentCount));
+  const recentExpenseTransactions = useMemo(
+    () => expenseTransactions.slice(0, recentCount),
+    [expenseTransactions, recentCount]
+  );
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const {
@@ -374,6 +393,12 @@ function ExpensesContent() {
                     <option value="custom">Custom</option>
                   </select>
 
+                  <RecentTransactionsControls
+                    inputValue={recentCountInput}
+                    onInputChange={setRecentCountInput}
+                    onRefresh={applyRecentCount}
+                  />
+
                   {periodType === "month" ? (
                     <DatePicker
                       selected={selectedMonthDate}
@@ -511,6 +536,13 @@ function ExpensesContent() {
             )}
           </div>
 
+          <RecentTransactionsSection
+            transactions={recentExpenseTransactions}
+            ledgers={ledgers}
+            ledgerItems={ledgerItems}
+            formatValue={formatKsh}
+            isLoading={isLoadingTransactions}
+          />
         </div>
       </main>
 

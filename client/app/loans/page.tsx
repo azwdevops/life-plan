@@ -17,11 +17,17 @@ import {
   useCreateLedger,
   useParentLedgerGroups,
   useCreateLedgerGroup,
+  useLedgerItems,
 } from "@/lib/hooks/use-accounts";
-import { useCreateTransaction } from "@/lib/hooks/use-transactions";
+import { useCreateTransaction, useTransactions } from "@/lib/hooks/use-transactions";
 import { useLedgerBalances, useLedgerItemBalances } from "@/lib/hooks/use-reports";
 import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { LedgerBreakdownList, type LedgerItemBreakdownRow } from "@/components/finance/LedgerBreakdownList";
+import {
+  useRecentTransactionsCount,
+  RecentTransactionsControls,
+  RecentTransactionsSection,
+} from "@/components/finance/RecentTransactions";
 import type { LedgerCreate, LedgerGroupCreate } from "@/lib/api/accounts";
 
 function formatKsh(value: number): string {
@@ -44,6 +50,21 @@ function LoansContent() {
   const { data: parentGroups = [], refetch: refetchParentGroups } = useParentLedgerGroups();
   const { data: ledgerBalancesData, refetch: refetchLedgerBalances } = useLedgerBalances("Long Term Liabilities");
   const { data: ledgerItemBalancesData } = useLedgerItemBalances("Long Term Liabilities");
+  const { data: ledgerItems = [] } = useLedgerItems();
+  const {
+    inputValue: recentCountInput,
+    setInputValue: setRecentCountInput,
+    appliedCount: recentCount,
+    apply: applyRecentCount,
+  } = useRecentTransactionsCount(10);
+  const {
+    data: recentTransactions = [],
+    isLoading: isLoadingRecentTransactions,
+  } = useTransactions(undefined, Math.max(100, recentCount), 0, "Long Term Liabilities");
+  const recentLiabilityTransactions = useMemo(
+    () => recentTransactions.slice(0, recentCount),
+    [recentTransactions, recentCount]
+  );
   const createTransactionMutation = useCreateTransaction();
   const createLedgerMutation = useCreateLedger();
   const createLedgerGroupMutation = useCreateLedgerGroup();
@@ -659,10 +680,15 @@ function LoansContent() {
           {/* Long Term Liabilities by Ledger Chart */}
           {liabilitiesByLedger.length > 0 && (
             <div className="mb-8 rounded-xl border border-zinc-200 bg-white p-4 sm:p-6 md:p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="mb-3">
+            <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
                 Long Term Liabilities
               </h2>
+              <RecentTransactionsControls
+                inputValue={recentCountInput}
+                onInputChange={setRecentCountInput}
+                onRefresh={applyRecentCount}
+              />
             </div>
 
             <div className="flex flex-col gap-4">
@@ -683,6 +709,13 @@ function LoansContent() {
             </div>
           )}
 
+          <RecentTransactionsSection
+            transactions={recentLiabilityTransactions}
+            ledgers={ledgers}
+            ledgerItems={ledgerItems}
+            formatValue={formatKsh}
+            isLoading={isLoadingRecentTransactions}
+          />
         </div>
       </main>
 

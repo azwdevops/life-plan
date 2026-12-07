@@ -31,15 +31,16 @@ export function useCreateTransaction() {
 export function useTransactions(
   transactionType?: TransactionType,
   limit: number = 100,
-  offset: number = 0
+  offset: number = 0,
+  parentGroupName?: string
 ) {
   const { token } = useAuth();
 
   return useQuery({
-    queryKey: ["transactions", transactionType, limit, offset],
+    queryKey: ["transactions", transactionType, limit, offset, parentGroupName ?? null],
     queryFn: () => {
       if (!token) throw new Error("Not authenticated");
-      return getTransactions(token, transactionType, limit, offset);
+      return getTransactions(token, transactionType, limit, offset, parentGroupName);
     },
     enabled: !!token,
     staleTime: 2 * 60 * 1000, // 2 minutes for transactions (more dynamic)

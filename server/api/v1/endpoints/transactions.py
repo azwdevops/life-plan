@@ -1,12 +1,21 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
-from typing import List
+from typing import List, Optional
 from decimal import Decimal
 
 from core.database import get_db
 from api.v1.endpoints.auth import get_current_user
 from models.user import User
-from models.finance import Transaction, TransactionItem, TransactionType, EntryType, Ledger, LedgerItem
+from models.finance import (
+    Transaction,
+    TransactionItem,
+    TransactionType,
+    EntryType,
+    Ledger,
+    LedgerGroup,
+    ParentLedgerGroup,
+    LedgerItem,
+)
 from schemas.finance import (
     TransactionCreate,
     TransactionResponse,
@@ -143,6 +152,9 @@ async def get_transactions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     transaction_type: TransactionType = None,
+    parent_group_name: Optional[str] = Query(
+        None, description="Only transactions with a line posted to a ledger under this parent group (e.g. 'Current Assets')"
+    ),
     limit: int = 100,
     offset: int = 0,
 ):
@@ -155,6 +167,16 @@ async def get_transactions(
 
     if transaction_type:
         query = query.filter(Transaction.transaction_type == transaction_type)
+
+    if parent_group_name:
+        query = (
+            query.join(TransactionItem, TransactionItem.transaction_id == Transaction.id)
+            .join(Ledger, Ledger.id == TransactionItem.ledger_id)
+            .join(LedgerGroup, LedgerGroup.id == Ledger.ledger_group_id)
+            .join(ParentLedgerGroup, ParentLedgerGroup.id == LedgerGroup.parent_ledger_group_id)
+            .filter(ParentLedgerGroup.name == parent_group_name)
+            .distinct()
+        )
 
     transactions = (
         query.order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc())
