@@ -10,21 +10,29 @@ export type TrackerPresetWithKind = TimeTrackerPresetProjectDetail & {
   kind: TimeTrackerKind;
 };
 
-let handler: ((p: TrackerPresetWithKind) => void) | null = null;
+/** Only one HeaderTimeTracker is ever meant to be mounted at a time (the
+ * header's own copy on desktop, or the one embedded in TimeTrackingPanel on
+ * mobile, picked by a mutually-exclusive media query) - but a single
+ * "last register wins" variable silently drops events if that invariant is
+ * ever violated even briefly (e.g. mid-navigation, or a resize that crosses
+ * the breakpoint before the outgoing instance's cleanup has run). A Set
+ * notifies every handler that's actually mounted right now instead of only
+ * whichever one registered most recently. */
+const handlers = new Set<(p: TrackerPresetWithKind) => void>();
 
 export function registerTrackerPresetHandler(
   fn: (p: TrackerPresetWithKind) => void
 ) {
-  handler = fn;
+  handlers.add(fn);
   return () => {
-    handler = null;
+    handlers.delete(fn);
   };
 }
 
-/** Prefer this from in-app UI: calls the mounted header directly when available. */
+/** Prefer this from in-app UI: calls the mounted header(s) directly when available. */
 export function emitTrackerPreset(p: TrackerPresetWithKind) {
-  if (handler) {
-    handler(p);
+  if (handlers.size > 0) {
+    handlers.forEach((fn) => fn(p));
     return;
   }
   const { kind, ...detail } = p;

@@ -135,6 +135,11 @@ def start_active_session(
     if existing is not None:
         auto_closed_entry = _close_session_into_entry(db, existing, now)
         db.delete(existing)
+        # Force the delete to hit the DB before the new row is inserted -
+        # otherwise the unit of work may flush the INSERT first (it sees no
+        # direct relationship between the two objects), which collides with
+        # the still-present old row under uq_time_tracker_active_sessions_user_id.
+        db.flush()
 
     new_session = TimeTrackerActiveSession(
         user_id=current_user.id,

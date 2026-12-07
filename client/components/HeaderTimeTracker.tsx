@@ -42,16 +42,28 @@ import { registerTrackerPresetHandler } from "@/lib/time-tracker-preset-bridge";
  * fully suspended by the browser after enough time hidden, which freezes the
  * on-screen elapsed display even though the underlying duration (always
  * recomputed from started_at) stays correct. */
+/** A plain setInterval(fn, 1000) drifts - each tick fires whenever the event
+ * loop gets to it, not at an actual second boundary, so successive ticks can
+ * land unevenly (visibly skipping or double-updating a second over time).
+ * Re-deriving the delay from Date.now() on every tick anchors each one to
+ * the next real wall-clock second boundary, self-correcting any drift. */
 const TIMER_TICK_WORKER_SOURCE = `
-let id = null;
+let timeoutId = null;
+function scheduleNext() {
+  const delay = 1000 - (Date.now() % 1000);
+  timeoutId = setTimeout(function () {
+    self.postMessage(0);
+    scheduleNext();
+  }, delay);
+}
 self.onmessage = function (e) {
   if (e.data === "start") {
-    if (id != null) clearInterval(id);
-    id = setInterval(function () { self.postMessage(0); }, 1000);
+    if (timeoutId != null) clearTimeout(timeoutId);
+    scheduleNext();
   }
   if (e.data === "stop") {
-    if (id != null) clearInterval(id);
-    id = null;
+    if (timeoutId != null) clearTimeout(timeoutId);
+    timeoutId = null;
   }
 };
 `;
