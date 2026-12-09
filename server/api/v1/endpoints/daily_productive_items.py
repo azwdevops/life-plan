@@ -60,6 +60,7 @@ def _row_to_out(row: DailyProductiveItemModel) -> DailyProductiveItemOut:
         item_date=row.item_date.isoformat(),
         text=row.text,
         is_done=bool(row.is_done),
+        count=row.count,
         template_id=row.template_id,
     )
 
@@ -311,6 +312,9 @@ async def patch_daily_productive_item(
         new_date = _parse_iso_date(body.item_date, "item_date")
         _assert_editable(new_date)
         row.item_date = new_date
+
+    if body.count is not None:
+        row.count = max(0, body.count)
 
     db.commit()
     db.refresh(row)

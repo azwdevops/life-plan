@@ -114,6 +114,22 @@ function IconRepeat({ className }: { className?: string }) {
   );
 }
 
+function IconMinus({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14" />
+    </svg>
+  );
+}
+
+function IconPlus({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
 function IconTrash({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
@@ -433,6 +449,22 @@ export function HeaderDailyProductiveList() {
         invalidate();
       } catch (err) {
         setMutationError(err instanceof Error ? err.message : "Could not delete item");
+      }
+    })();
+  };
+
+  const updateCount = (item: DailyProductiveItemApi, next: number) => {
+    if (!token || !editable) return;
+    const safe = Number.isFinite(next) ? next : 0;
+    const clamped = Math.max(0, Math.trunc(safe));
+    if (clamped === item.count) return;
+    void (async () => {
+      try {
+        await patchDailyProductiveItem(token, item.id, { count: clamped });
+        setMutationError(null);
+        invalidate();
+      } catch (err) {
+        setMutationError(err instanceof Error ? err.message : "Could not update count");
       }
     })();
   };
@@ -838,6 +870,44 @@ export function HeaderDailyProductiveList() {
                         <IconRepeat className="ml-1.5 inline-block h-3 w-3 text-blue-500 dark:text-blue-400" />
                       ) : null}
                     </span>
+                    {!selectMode ? (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex shrink-0 items-center gap-0.5 rounded-md border border-zinc-200 bg-zinc-50 px-0.5 dark:border-zinc-700 dark:bg-zinc-800/60"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateCount(item, item.count - 1)}
+                          disabled={!editable || item.count <= 0}
+                          aria-label="Decrease count"
+                          title="Decrease count"
+                          className="rounded p-1 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                        >
+                          <IconMinus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          step={1}
+                          value={item.count}
+                          disabled={!editable}
+                          onChange={(e) => updateCount(item, parseInt(e.target.value, 10))}
+                          onWheel={(e) => (e.target as HTMLInputElement).blur()}
+                          className="w-9 bg-transparent text-center text-xs tabular-nums text-zinc-700 focus:outline-none disabled:cursor-not-allowed dark:text-zinc-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateCount(item, item.count + 1)}
+                          disabled={!editable}
+                          aria-label="Increase count"
+                          title="Increase count"
+                          className="rounded p-1 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+                        >
+                          <IconPlus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : null}
                     {editable && !selectMode ? (
                       <button
                         type="button"

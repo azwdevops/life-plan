@@ -17,6 +17,7 @@ class DailyProductiveItemOut(BaseModel):
     item_date: str
     text: str
     is_done: bool
+    count: int = 0
     template_id: Optional[int] = None
 
 
@@ -45,11 +46,12 @@ class DailyProductiveItemPatch(BaseModel):
     text: Optional[str] = Field(default=None, max_length=500)
     is_done: Optional[bool] = None
     item_date: Optional[str] = None
+    count: Optional[int] = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def at_least_one_field(self) -> "DailyProductiveItemPatch":
-        if self.text is None and self.is_done is None and self.item_date is None:
-            raise ValueError("At least one of text, is_done, or item_date is required")
+        if self.text is None and self.is_done is None and self.item_date is None and self.count is None:
+            raise ValueError("At least one of text, is_done, item_date, or count is required")
         return self
 
 

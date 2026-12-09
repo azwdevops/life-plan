@@ -29,6 +29,7 @@ class DailyProductiveItem(Base):
     text = Column(String(500), nullable=False)
     is_done = Column(Boolean, nullable=False, default=False)
     position = Column(Integer, nullable=False, default=0)
+    count = Column(Integer, nullable=False, default=0, server_default="0")
     # Set when auto-created from a DailyProductiveTemplate; SET NULL on the
     # template's deletion so already-created items are kept, just no longer
     # linked to a (now gone) recurrence rule.

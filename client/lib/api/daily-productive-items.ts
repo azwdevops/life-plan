@@ -12,6 +12,7 @@ export interface DailyProductiveItemApi {
   item_date: string;
   text: string;
   is_done: boolean;
+  count: number;
   template_id: number | null;
 }
 
@@ -149,7 +150,7 @@ export async function copyDailyProductiveItems(
 export async function patchDailyProductiveItem(
   token: string,
   clientId: string,
-  patch: { text?: string; is_done?: boolean; item_date?: string }
+  patch: { text?: string; is_done?: boolean; item_date?: string; count?: number }
 ): Promise<DailyProductiveItemApi> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/daily-productive-items/${encodeURIComponent(clientId)}`,
