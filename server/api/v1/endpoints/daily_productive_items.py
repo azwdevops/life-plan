@@ -11,6 +11,7 @@ from models.daily_productive_item import DailyProductiveItem as DailyProductiveI
 from models.daily_productive_item import DailyProductiveTemplate as DailyProductiveTemplateModel
 from models.user import User
 from schemas.daily_productive_item import (
+    DailyProductiveItemCopy,
     DailyProductiveItemCreate,
     DailyProductiveItemListOut,
     DailyProductiveItemOut,
@@ -237,6 +238,54 @@ async def reorder_daily_productive_items(
         editable=_is_editable(target),
         items=[_row_to_out(row) for row in rows],
     )
+
+
+@router.post("/copy", response_model=list[DailyProductiveItemOut])
+async def copy_daily_productive_items(
+    body: DailyProductiveItemCopy,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    target = _parse_iso_date(body.target_date, "target_date")
+    _assert_editable(target)
+
+    requested_ids = [cid[:64] for cid in body.item_ids]
+    rows = (
+        db.query(DailyProductiveItemModel)
+        .filter(
+            DailyProductiveItemModel.user_id == current_user.id,
+            DailyProductiveItemModel.client_id.in_(requested_ids),
+        )
+        .all()
+    )
+    rows_by_client_id = {_client_id(row): row for row in rows}
+    missing = [cid for cid in requested_ids if cid not in rows_by_client_id]
+    if missing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more items not found")
+
+    next_position = (
+        db.query(func.count(DailyProductiveItemModel.id))
+        .filter(DailyProductiveItemModel.user_id == current_user.id, DailyProductiveItemModel.item_date == target)
+        .scalar()
+    )
+
+    new_rows = []
+    for offset, cid in enumerate(requested_ids):
+        source = rows_by_client_id[cid]
+        new_row = DailyProductiveItemModel(
+            user_id=current_user.id,
+            client_id=str(uuid.uuid4())[:64],
+            item_date=target,
+            text=source.text,
+            is_done=False,
+            position=next_position + offset,
+        )
+        db.add(new_row)
+        new_rows.append(new_row)
+    db.commit()
+    for row in new_rows:
+        db.refresh(row)
+    return [_row_to_out(row) for row in new_rows]
 
 
 @router.patch("/{client_id}", response_model=DailyProductiveItemOut)

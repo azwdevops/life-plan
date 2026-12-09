@@ -127,6 +127,25 @@ export async function reorderDailyProductiveItems(
   return (await response.json()) as DailyProductiveItemListApi;
 }
 
+export async function copyDailyProductiveItems(
+  token: string,
+  itemIds: string[],
+  targetDate: string
+): Promise<DailyProductiveItemApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/daily-productive-items/copy`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify({ item_ids: itemIds, target_date: targetDate }),
+  });
+  if (handleApiResponse(response)) {
+    throw new Error("Unauthorized");
+  }
+  if (!response.ok) {
+    throw new Error(await dailyProductiveItemsErrorMessage(response, "Failed to copy items"));
+  }
+  return (await response.json()) as DailyProductiveItemApi[];
+}
+
 export async function patchDailyProductiveItem(
   token: string,
   clientId: string,

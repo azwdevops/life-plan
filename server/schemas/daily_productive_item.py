@@ -36,6 +36,11 @@ class DailyProductiveItemReorder(BaseModel):
     ordered_ids: List[str]
 
 
+class DailyProductiveItemCopy(BaseModel):
+    item_ids: List[str] = Field(..., min_length=1)
+    target_date: str
+
+
 class DailyProductiveItemPatch(BaseModel):
     text: Optional[str] = Field(default=None, max_length=500)
     is_done: Optional[bool] = None

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
@@ -8,6 +9,7 @@ import { RightDrawer } from "@/components/RightDrawer";
 import { Dialog } from "@/components/Dialog";
 import { useAuth } from "@/lib/hooks/use-auth";
 import {
+  copyDailyProductiveItems,
   createDailyProductiveItem,
   createDailyProductiveTemplate,
   deleteDailyProductiveItem,
@@ -50,6 +52,10 @@ function shiftDate(d: Date, days: number): Date {
   const next = new Date(d);
   next.setDate(next.getDate() + days);
   return next;
+}
+
+function DatePickerPortal({ children }: { children?: React.ReactNode }) {
+  return createPortal(children, document.body);
 }
 
 function IconChecklist({ className }: { className?: string }) {
@@ -120,6 +126,32 @@ function IconTrash({ className }: { className?: string }) {
   );
 }
 
+function IconSearch({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="11" cy="11" r="7" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35" />
+    </svg>
+  );
+}
+
+function IconX({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
+function IconCheckSquare({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 12l3 3 5-6" />
+    </svg>
+  );
+}
+
 export function HeaderDailyProductiveList() {
   const { token, isAuthenticated } = useAuth();
   const queryClient = useQueryClient();
@@ -141,6 +173,12 @@ export function HeaderDailyProductiveList() {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const itemRefs = useRef<Map<string, HTMLLIElement>>(new Map());
   const dragIdRef = useRef<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [copyTargetDate, setCopyTargetDate] = useState(getTodayIsoDate);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
 
   const [view, setView] = useState<"day" | "recurring">("day");
   const [recurAddOpen, setRecurAddOpen] = useState(false);
@@ -182,11 +220,17 @@ export function HeaderDailyProductiveList() {
     setView("day");
     setEditingTemplate(null);
     setDeleteTemplateConfirm(null);
+    setSearchQuery("");
+    setSelectMode(false);
+    setSelectedIds(new Set());
   }, [open]);
 
   useEffect(() => {
     setEditingItem(null);
     setDeleteConfirm(null);
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    setCopyError(null);
   }, [selectedDate]);
 
   const todayItems = todayQuery.data?.items ?? [];
@@ -205,6 +249,11 @@ export function HeaderDailyProductiveList() {
   const orderedItems = localOrder
     .map((id) => items.find((it) => it.id === id))
     .filter((it): it is DailyProductiveItemApi => Boolean(it));
+
+  const trimmedSearch = searchQuery.trim().toLowerCase();
+  const visibleItems = trimmedSearch
+    ? orderedItems.filter((it) => it.text.toLowerCase().includes(trimmedSearch))
+    : orderedItems;
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["daily-productive-items", token] });
@@ -388,6 +437,35 @@ export function HeaderDailyProductiveList() {
     })();
   };
 
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const submitCopy = () => {
+    if (!token || selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds);
+    const target = copyTargetDate;
+    setCopying(true);
+    void (async () => {
+      try {
+        await copyDailyProductiveItems(token, ids, target);
+        setCopyError(null);
+        setSelectMode(false);
+        setSelectedIds(new Set());
+        invalidate();
+      } catch (err) {
+        setCopyError(err instanceof Error ? err.message : "Could not copy items");
+      } finally {
+        setCopying(false);
+      }
+    })();
+  };
+
   const startEdit = (item: DailyProductiveItemApi) => {
     setEditingItem(item);
     setEditDraftText(item.text);
@@ -440,9 +518,9 @@ export function HeaderDailyProductiveList() {
         open={open}
         onClose={() => setOpen(false)}
         title="Productive list"
-        width="3xl"
+        width="4xl"
         actions={
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {view === "day" ? (
               <>
                 <DatePicker
@@ -453,8 +531,29 @@ export function HeaderDailyProductiveList() {
                   maxDate={shiftDate(isoToLocalDate(todayIso), 7)}
                   dateFormat="yyyy-MM-dd"
                   popperPlacement="bottom-start"
+                  popperContainer={DatePickerPortal}
                   className="min-w-0 rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
                 />
+                <div className="flex min-w-[96px] flex-1 items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-600 dark:bg-zinc-900">
+                  <IconSearch className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search"
+                    className="w-full min-w-0 bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      aria-label="Clear search"
+                      className="shrink-0 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                    >
+                      <IconX className="h-3 w-3" />
+                    </button>
+                  ) : null}
+                </div>
                 <button
                   type="button"
                   onClick={refresh}
@@ -464,6 +563,27 @@ export function HeaderDailyProductiveList() {
                   className="shrink-0 rounded-md border border-zinc-300 bg-white p-1.5 text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
                   <IconRefresh className={`h-3.5 w-3.5 ${listQuery.isFetching ? "animate-spin" : ""}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode((prev) => {
+                      const next = !prev;
+                      if (next) setCopyTargetDate(getTodayIsoDate());
+                      return next;
+                    });
+                    setSelectedIds(new Set());
+                    setCopyError(null);
+                  }}
+                  aria-label={selectMode ? "Cancel selecting" : "Select items to copy"}
+                  title={selectMode ? "Cancel selecting" : "Select items to copy to another date"}
+                  className={`shrink-0 rounded-md border p-1.5 ${
+                    selectMode
+                      ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                      : "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <IconCheckSquare className="h-3.5 w-3.5" />
                 </button>
               </>
             ) : null}
@@ -523,6 +643,50 @@ export function HeaderDailyProductiveList() {
             </p>
           ) : null}
 
+          {selectMode ? (
+            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50 p-2 dark:border-blue-800 dark:bg-blue-950/30">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-blue-900 dark:text-blue-200">
+                  {selectedIds.size} selected — tap items below, then pick a date to copy to
+                </p>
+                <DatePicker
+                  selected={isoToLocalDate(copyTargetDate)}
+                  onChange={(date: Date | null) => {
+                    if (date) setCopyTargetDate(localDateToIso(date));
+                  }}
+                  minDate={shiftDate(isoToLocalDate(todayIso), -7)}
+                  maxDate={shiftDate(isoToLocalDate(todayIso), 7)}
+                  dateFormat="yyyy-MM-dd"
+                  popperPlacement="bottom-end"
+                  popperContainer={DatePickerPortal}
+                  className="min-w-0 rounded-md border border-blue-300 bg-white px-2 py-1 text-xs text-zinc-900 dark:border-blue-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+              {copyError ? <p className="text-xs text-red-600 dark:text-red-400">{copyError}</p> : null}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode(false);
+                    setSelectedIds(new Set());
+                    setCopyError(null);
+                  }}
+                  className="rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={submitCopy}
+                  disabled={selectedIds.size === 0 || copying}
+                  className="rounded-md bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500"
+                >
+                  {copying ? "Copying…" : `Copy to date (${selectedIds.size})`}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {addOpen ? (
             <div className="space-y-2 rounded-md border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-800/50">
               <input
@@ -567,9 +731,13 @@ export function HeaderDailyProductiveList() {
             <p className="rounded-md border border-dashed border-zinc-300 bg-zinc-50/80 px-3 py-6 text-center text-sm text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900/40 dark:text-zinc-400">
               No items yet{editable ? " — use Add to create your first one." : "."}
             </p>
+          ) : visibleItems.length === 0 ? (
+            <p className="rounded-md border border-dashed border-zinc-300 bg-zinc-50/80 px-3 py-6 text-center text-sm text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900/40 dark:text-zinc-400">
+              No items match &ldquo;{searchQuery.trim()}&rdquo;.
+            </p>
           ) : (
             <ul className="divide-y divide-zinc-100 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-700">
-              {orderedItems.map((item) =>
+              {visibleItems.map((item) =>
                 editingItem?.id === item.id ? (
                   <li key={item.id} className="space-y-2 bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
                     <input
@@ -593,6 +761,7 @@ export function HeaderDailyProductiveList() {
                       maxDate={shiftDate(isoToLocalDate(todayIso), 7)}
                       dateFormat="yyyy-MM-dd"
                       popperPlacement="bottom-start"
+                      popperContainer={DatePickerPortal}
                       className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
                     />
                     {editError ? <p className="text-xs text-red-600 dark:text-red-400">{editError}</p> : null}
@@ -622,14 +791,20 @@ export function HeaderDailyProductiveList() {
                       else itemRefs.current.delete(item.id);
                     }}
                     onClick={() => {
+                      if (selectMode) {
+                        toggleSelected(item.id);
+                        return;
+                      }
                       if (!editable) return;
                       setToggleConfirm({ item, nextDone: !item.is_done });
                     }}
-                    className={`flex items-start gap-2.5 px-3 py-2 ${
-                      editable ? "cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/60" : ""
-                    } ${draggingId === item.id ? "opacity-50" : ""}`}
+                    className={`flex items-center gap-2.5 px-3 py-2 ${
+                      editable || selectMode ? "cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/60" : ""
+                    } ${draggingId === item.id ? "opacity-50" : ""} ${
+                      selectMode && selectedIds.has(item.id) ? "bg-blue-50 dark:bg-blue-950/30" : ""
+                    }`}
                   >
-                    {editable ? (
+                    {editable && !selectMode && !trimmedSearch ? (
                       <button
                         type="button"
                         onClick={(e) => e.stopPropagation()}
@@ -639,17 +814,17 @@ export function HeaderDailyProductiveList() {
                         onPointerCancel={handleDragPointerUp}
                         aria-label="Drag to reorder"
                         title="Drag to reorder"
-                        className="mt-0.5 shrink-0 touch-none rounded-md p-1 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 active:cursor-grabbing dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+                        className="shrink-0 touch-none rounded-md p-1 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 active:cursor-grabbing dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
                       >
                         <IconGrip className="h-4 w-4" />
                       </button>
                     ) : null}
                     <input
                       type="checkbox"
-                      checked={item.is_done}
-                      disabled={!editable}
+                      checked={selectMode ? selectedIds.has(item.id) : item.is_done}
+                      disabled={!selectMode && !editable}
                       readOnly
-                      className="pointer-events-none mt-0.5 h-4 w-4 shrink-0 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed dark:border-zinc-600 dark:bg-zinc-900"
+                      className="pointer-events-none h-4 w-4 shrink-0 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed dark:border-zinc-600 dark:bg-zinc-900"
                     />
                     <span
                       className={`min-w-0 flex-1 break-words text-sm ${
@@ -663,7 +838,7 @@ export function HeaderDailyProductiveList() {
                         <IconRepeat className="ml-1.5 inline-block h-3 w-3 text-blue-500 dark:text-blue-400" />
                       ) : null}
                     </span>
-                    {editable ? (
+                    {editable && !selectMode ? (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -677,7 +852,7 @@ export function HeaderDailyProductiveList() {
                         <IconPencil className="h-3.5 w-3.5" />
                       </button>
                     ) : null}
-                    {editable ? (
+                    {editable && !selectMode ? (
                       <button
                         type="button"
                         onClick={(e) => {
