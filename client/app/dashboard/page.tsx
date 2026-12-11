@@ -19,6 +19,11 @@ import {
 } from "@/lib/hooks/use-accounts";
 import { useUpcomingExpenses } from "@/lib/hooks/use-upcoming-expenses";
 import { buildLedgerBreakdown, LedgerBreakdownList } from "@/components/finance/LedgerBreakdownList";
+import {
+  useRecentTransactionsCount,
+  RecentTransactionsControls,
+  RecentTransactionsSection,
+} from "@/components/finance/RecentTransactions";
 
 function formatAmount(value: number): string {
   return value.toLocaleString("en-US", {
@@ -42,6 +47,12 @@ export default function DashboardPage() {
   const { data: parentLedgerGroups = [] } = useParentLedgerGroups();
   const { data: ledgerItems = [] } = useLedgerItems();
   const { data: upcomingExpenses = [] } = useUpcomingExpenses();
+  const {
+    inputValue: recentCountInput,
+    setInputValue: setRecentCountInput,
+    appliedCount: recentCount,
+    apply: applyRecentCount,
+  } = useRecentTransactionsCount(10);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [periodType, setPeriodType] = useState<PeriodType>("month");
   const [selectedMonthDate, setSelectedMonthDate] = useState<Date>(new Date());
@@ -174,9 +185,18 @@ export default function DashboardPage() {
     0
   );
 
-  // Get all transactions (with items) to calculate cash/bank balances.
+  // Get all transactions (with items) to calculate cash/bank balances, and to
+  // feed the Recent Transactions section below (same feed, since it's already
+  // all transaction types sorted most-recent-first).
   // The list endpoint now returns items eagerly, so no per-transaction fetch is needed.
-  const { data: allTransactionsWithItems = [] } = useTransactions();
+  const {
+    data: allTransactionsWithItems = [],
+    isLoading: isLoadingAllTransactions,
+  } = useTransactions(undefined, Math.max(100, recentCount));
+  const recentTransactions = useMemo(
+    () => allTransactionsWithItems.slice(0, recentCount),
+    [allTransactionsWithItems, recentCount]
+  );
 
   // Calculate cash/bank account balances
   const actualCashBankTotal = useMemo(() => {
@@ -628,6 +648,25 @@ export default function DashboardPage() {
               </div>
             )}
           </div>
+
+          {/* Recent Transactions (all types) */}
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
+              Recent Transactions
+            </h2>
+            <RecentTransactionsControls
+              inputValue={recentCountInput}
+              onInputChange={setRecentCountInput}
+              onRefresh={applyRecentCount}
+            />
+          </div>
+          <RecentTransactionsSection
+            transactions={recentTransactions}
+            ledgers={ledgers}
+            ledgerItems={ledgerItems}
+            formatValue={formatAmount}
+            isLoading={isLoadingAllTransactions}
+          />
         </div>
       </main>
 

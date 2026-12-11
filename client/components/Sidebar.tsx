@@ -32,25 +32,29 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
     // Auto-expand menus if we're on their pages
     const initial: string[] = [];
     if (pathname.startsWith("/investments")) initial.push("investments");
-    if (pathname.startsWith("/liabilities")) initial.push("liabilities");
     if (
+      pathname.startsWith("/accounts") ||
+      pathname.startsWith("/assets") ||
+      pathname.startsWith("/liabilities") ||
       pathname.startsWith("/money-flow") ||
       pathname.startsWith("/expenses") ||
       pathname.startsWith("/income") ||
       pathname.startsWith("/transfers") ||
-      pathname.startsWith("/journal")
+      pathname.startsWith("/journal") ||
+      pathname.startsWith("/reports")
     ) {
-      initial.push("moneyFlow");
+      initial.push("finance");
     }
-    if (pathname.startsWith("/assets")) initial.push("assets");
     if (
       pathname.startsWith("/personal-growth") ||
       pathname.startsWith("/exercise") ||
-      pathname.startsWith("/game/self-discovery")
+      pathname.startsWith("/game/self-discovery") ||
+      pathname.startsWith("/productivity") ||
+      pathname.startsWith("/developer-growth") ||
+      pathname.startsWith("/game/revision")
     ) {
       initial.push("personalGrowth");
     }
-    if (pathname.startsWith("/productivity")) initial.push("productivity");
     if (pathname.startsWith("/music-business")) initial.push("musicBusiness");
     if (
       pathname.startsWith("/support-settings") ||
@@ -70,22 +74,12 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
 
   const navItems: NavItem[] = [
     { icon: "📊", label: "Dashboard", href: "/dashboard", type: "link" as const },
-    { icon: "🏦", label: "Accounts", href: "/accounts", type: "link" as const },
-    { icon: "💱", label: "Money Flow", href: null, type: "expandable" as const, subMenuKey: "moneyFlow", matchPrefixes: ["/money-flow", "/expenses", "/income", "/transfers", "/journal"] },
-    { icon: "🏢", label: "Assets", href: null, type: "expandable" as const, subMenuKey: "assets", matchPrefixes: ["/assets"] },
-    { icon: "📋", label: "Liabilities", href: null, type: "expandable" as const, subMenuKey: "liabilities", matchPrefixes: ["/liabilities"] },
-    { icon: "📈", label: "Reports", href: "/reports", type: "link" as const },
+    { icon: "💳", label: "Finance", href: null, type: "expandable" as const, subMenuKey: "finance", matchPrefixes: ["/accounts", "/assets", "/liabilities", "/money-flow", "/expenses", "/income", "/transfers", "/journal", "/reports"] },
     { icon: "💼", label: "Investments", href: null, type: "expandable" as const, subMenuKey: "investments", matchPrefixes: ["/investments"] },
     ...(isLoggedIn
       ? [
-          { icon: "✨", label: "Productivity", href: null, type: "expandable" as const, subMenuKey: "productivity", matchPrefixes: ["/productivity"] },
+          { icon: "🌱", label: "Personal Growth", href: null, type: "expandable" as const, subMenuKey: "personalGrowth", matchPrefixes: ["/personal-growth", "/exercise", "/game/self-discovery", "/productivity", "/developer-growth", "/game/revision"] },
           { icon: "🎵", label: "Music Business", href: null, type: "expandable" as const, subMenuKey: "musicBusiness", matchPrefixes: ["/music-business"] },
-        ]
-      : []),
-    ...(isAdmin
-      ? [
-          { icon: "🌱", label: "Personal Growth", href: null, type: "expandable" as const, subMenuKey: "personalGrowth", matchPrefixes: ["/personal-growth", "/exercise", "/game/self-discovery"] },
-          { icon: "📚", label: "Developer Growth", href: "/developer-growth", type: "link" as const },
         ]
       : []),
     { icon: "🛠️", label: "Support & Settings", href: null, type: "expandable" as const, subMenuKey: "supportSettings", matchPrefixes: ["/support-settings", "/settings", "/admin/users", "/privacy", "/terms"] },
@@ -98,34 +92,35 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
       { icon: "📐", label: "Feasibility Analysis", href: "/investments/feasibility" },
       { icon: "📑", label: "Shares Feasibility", href: "/investments/shares-feasibility" },
     ] as Array<{ icon: string; label: string; href: string }>,
-    assets: [
-      { icon: "💵", label: "Current Assets", href: "/assets" },
-      { icon: "🏛️", label: "Fixed Assets", href: "/assets/fixed" },
-    ] as Array<{ icon: string; label: string; href: string }>,
-    liabilities: [
-      { icon: "📆", label: "Long Term", href: "/liabilities" },
-      { icon: "🗓️", label: "Short Term", href: "/liabilities/short-term" },
-    ] as Array<{ icon: string; label: string; href: string }>,
-    moneyFlow: [
-      { icon: "💸", label: "Expenses", href: "/money-flow" },
-      { icon: "💰", label: "Income", href: "/income" },
-      { icon: "🔁", label: "Transfers", href: "/transfers" },
-      { icon: "📓", label: "Journal", href: "/journal" },
-      { icon: "🤖", label: "AI Posting", href: "/money-flow/ai-posting" },
-    ] as Array<{ icon: string; label: string; href: string }>,
-    personalGrowth: [
-      { icon: "🏃", label: "Exercise", href: "/personal-growth" },
-      { icon: "🧭", label: "Self Discovery", href: "/game/self-discovery" },
-      { icon: "📖", label: "Reading", href: "/personal-growth/reading" },
-      { icon: "✍️", label: "AZW Books", href: "/personal-growth/books" },
-    ] as Array<{ icon: string; label: string; href: string }>,
-    productivity: [
-      { icon: "⏱️", label: "Time tracking", href: "/productivity" },
-      { icon: "📝", label: "Blog", href: "/productivity/blog" },
-      { icon: "🗓️", label: "AI schedule", href: "/productivity/schedule" },
-      { icon: "📌", label: "Pending work", href: "/productivity/pending" },
-      { icon: "🎯", label: "Discipline", href: "/productivity/discipline" },
-    ] as Array<{ icon: string; label: string; href: string }>,
+    finance: (
+      [
+        { icon: "🏦", label: "Accounts", href: "/accounts" },
+        { icon: "💵", label: "Current Assets", href: "/assets" },
+        { icon: "🏛️", label: "Fixed Assets", href: "/assets/fixed" },
+        { icon: "📆", label: "Long Term", href: "/liabilities" },
+        { icon: "🗓️", label: "Short Term", href: "/liabilities/short-term" },
+        { icon: "💸", label: "Expenses", href: "/money-flow" },
+        { icon: "💰", label: "Income", href: "/income" },
+        { icon: "🔁", label: "Transfers", href: "/transfers" },
+        { icon: "📓", label: "Journal", href: "/journal" },
+        { icon: "🤖", label: "AI Posting", href: "/money-flow/ai-posting" },
+        { icon: "📈", label: "Reports", href: "/reports" },
+      ] as Array<{ icon: string; label: string; href: string }>
+    ).sort((a, b) => a.label.localeCompare(b.label)),
+    personalGrowth: (
+      [
+        { icon: "🏃", label: "Exercise", href: "/personal-growth" },
+        { icon: "🧭", label: "Self Discovery", href: "/game/self-discovery" },
+        { icon: "📖", label: "Reading", href: "/personal-growth/reading" },
+        { icon: "✍️", label: "AZW Books", href: "/personal-growth/books" },
+        { icon: "⏱️", label: "Time tracking", href: "/productivity" },
+        { icon: "📝", label: "Blog", href: "/productivity/blog" },
+        { icon: "🗓️", label: "AI schedule", href: "/productivity/schedule" },
+        { icon: "📌", label: "Pending work", href: "/productivity/pending" },
+        { icon: "🎯", label: "Discipline", href: "/productivity/discipline" },
+        ...(isAdmin ? [{ icon: "📚", label: "Developer Growth", href: "/developer-growth" }] : []),
+      ] as Array<{ icon: string; label: string; href: string }>
+    ).sort((a, b) => a.label.localeCompare(b.label)),
     musicBusiness: [
       { icon: "📺", label: "YouTube", href: "/music-business/youtube" },
     ] as Array<{ icon: string; label: string; href: string }>,
@@ -185,13 +180,13 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
                         onClick={() => toggleMenu(item.subMenuKey)}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 transition-colors ${
                           isActive
-                            ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
+                            ? "bg-blue-600 text-white dark:bg-blue-600 dark:text-white"
                             : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
                         }`}
                       >
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.icon}</span>
-                          <span className="text-base font-medium">{item.label}</span>
+                          <span className="text-base font-bold">{item.label}</span>
                         </div>
                         <span
                           className={`transition-transform ${expandedMenus.includes(item.subMenuKey) ? "rotate-90" : ""}`}
@@ -200,17 +195,20 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
                         </span>
                       </button>
                       {expandedMenus.includes(item.subMenuKey) && (
-                        <ul className="mt-1 ml-4 space-y-0.5">
+                        <ul className="mt-1 ml-4 space-y-0.5 rounded-lg bg-green-200/80 p-1 dark:bg-green-800/80">
                           {subMenuItems[item.subMenuKey as keyof typeof subMenuItems].map((subItem) => {
-                            const isSubActive = pathname === subItem.href;
+                            const isSubActive =
+                              pathname === subItem.href ||
+                              pathname.startsWith(`${subItem.href}/`) ||
+                              (subItem.href === "/developer-growth" && pathname.startsWith("/game/revision"));
                             return (
                               <li key={subItem.label}>
                                 <Link
                                   href={subItem.href}
                                   className={`flex items-center gap-2 rounded-lg px-2 py-1 transition-colors ${
                                     isSubActive
-                                      ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
-                                      : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                                      ? "bg-blue-600 text-white dark:bg-blue-600 dark:text-white"
+                                      : "text-zinc-700 hover:bg-green-300 dark:text-zinc-200 dark:hover:bg-green-700"
                                   }`}
                                   onClick={() => {
                                     if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -230,18 +228,14 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
                   );
                 } else if (item.type === "link") {
                   const href = item.href;
-                  const isActive =
-                    pathname === href ||
-                    (href === "/developer-growth" &&
-                      (pathname.startsWith("/game/revision") ||
-                        pathname.startsWith("/developer-growth/")));
+                  const isActive = pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <li key={item.label}>
                       <Link
                         href={href}
                         className={`flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors ${
                           isActive
-                            ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
+                            ? "bg-blue-600 text-white dark:bg-blue-600 dark:text-white"
                             : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
                         }`}
                         onClick={() => {
@@ -251,7 +245,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
                         }}
                       >
                         <span className="text-base">{item.icon}</span>
-                        <span className="text-base font-medium">{item.label}</span>
+                        <span className="text-base font-bold">{item.label}</span>
                       </Link>
                     </li>
                   );
