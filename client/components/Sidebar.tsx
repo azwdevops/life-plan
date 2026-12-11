@@ -56,6 +56,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
       initial.push("personalGrowth");
     }
     if (pathname.startsWith("/music-business")) initial.push("musicBusiness");
+    if (pathname.startsWith("/ops-guardian")) initial.push("opsGuardian");
     if (
       pathname.startsWith("/support-settings") ||
       pathname.startsWith("/settings") ||
@@ -80,6 +81,11 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
       ? [
           { icon: "🌱", label: "Personal Growth", href: null, type: "expandable" as const, subMenuKey: "personalGrowth", matchPrefixes: ["/personal-growth", "/exercise", "/game/self-discovery", "/productivity", "/developer-growth", "/game/revision"] },
           { icon: "🎵", label: "Music Business", href: null, type: "expandable" as const, subMenuKey: "musicBusiness", matchPrefixes: ["/music-business"] },
+        ]
+      : []),
+    ...(isAdmin
+      ? [
+          { icon: "🛡️", label: "Ops Guardian", href: null, type: "expandable" as const, subMenuKey: "opsGuardian", matchPrefixes: ["/ops-guardian"] },
         ]
       : []),
     { icon: "🛠️", label: "Support & Settings", href: null, type: "expandable" as const, subMenuKey: "supportSettings", matchPrefixes: ["/support-settings", "/settings", "/admin/users", "/privacy", "/terms"] },
@@ -123,6 +129,10 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
     ).sort((a, b) => a.label.localeCompare(b.label)),
     musicBusiness: [
       { icon: "📺", label: "YouTube", href: "/music-business/youtube" },
+    ] as Array<{ icon: string; label: string; href: string }>,
+    opsGuardian: [
+      { icon: "📁", label: "Projects", href: "/ops-guardian/projects" },
+      { icon: "✅", label: "Deploy Checklist", href: "/ops-guardian/deploy-checklist" },
     ] as Array<{ icon: string; label: string; href: string }>,
     supportSettings: [
       { icon: "💬", label: "Feedback", href: "/support-settings" },

@@ -29,6 +29,7 @@ from api.v1.endpoints import (
     azw_books,
     youtube,
     linkedin,
+    ops_guardian_projects,
 )
 
 api_router = APIRouter()
@@ -107,5 +108,10 @@ api_router.include_router(
     linkedin.router,
     prefix="/linkedin",
     tags=["linkedin"],
+)
+api_router.include_router(
+    ops_guardian_projects.router,
+    prefix="/ops-guardian/projects",
+    tags=["ops-guardian-projects"],
 )
 

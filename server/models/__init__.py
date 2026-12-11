@@ -52,6 +52,7 @@ from models.youtube_channel import (
     YoutubeChannelUploadLog,
 )
 from models.linkedin_page import LinkedinPage, LinkedinPagePostingTime, LinkedinPagePostLog
+from models.ops_guardian_project import OpsGuardianProject
 
 __all__ = [
     "User",
