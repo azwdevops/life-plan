@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 interface SearchableSelectOption {
@@ -18,6 +18,7 @@ interface SearchableSelectProps {
   value: string | number;
   onChange: (value: string | number) => void;
   placeholder?: string;
+  /** @deprecated unused now that typing happens directly in the field; kept so existing call sites don't need updating. */
   searchPlaceholder?: string;
   required?: boolean;
   className?: string;
@@ -37,7 +38,6 @@ export function SearchableSelect({
   value,
   onChange,
   placeholder = "Select an option",
-  searchPlaceholder = "Type to search...",
   required = false,
   className = "",
   disabled = false,
@@ -47,7 +47,8 @@ export function SearchableSelect({
   creatableMode = "when-no-results",
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [inputValue, setInputValue] = useState("");
+  const [hasTyped, setHasTyped] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -66,14 +67,26 @@ export function SearchableSelect({
    * this works at any Dialog or RightDrawer stackLevel depth. */
   const [dropdownZIndex, setDropdownZIndex] = useState<number>(30);
 
-  // Get selected option label (String compare so uuid string matches option values reliably)
   const selectedOption = options.find((opt) => optionValuesEqual(opt.value, value));
-  const displayValue = selectedOption ? selectedOption.label : placeholder;
 
-  // Filter options based on search term
+  // Keep the field's text in sync with the externally-controlled value
+  // whenever the dropdown is closed (so we never clobber in-progress typing).
+  useEffect(() => {
+    if (!isOpen) {
+      const opt = options.find((o) => optionValuesEqual(o.value, value));
+      setInputValue(opt ? opt.label : "");
+      setHasTyped(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, isOpen]);
+
+  // Only filter once the user has actually typed something - opening the
+  // field should show the full list even though it currently displays the
+  // selected option's label.
+  const effectiveSearch = hasTyped ? inputValue : "";
   const filteredOptions = options.filter((option) => {
-    if (!searchTerm) return true;
-    const searchLower = searchTerm.toLowerCase();
+    if (!effectiveSearch) return true;
+    const searchLower = effectiveSearch.toLowerCase();
     const labelMatch = option.label.toLowerCase().includes(searchLower);
     const searchTextMatch = option.searchText
       ? option.searchText.toLowerCase().includes(searchLower)
@@ -81,7 +94,7 @@ export function SearchableSelect({
     return labelMatch || searchTextMatch;
   });
 
-  const trimmedSearch = searchTerm.trim();
+  const trimmedSearch = effectiveSearch.trim();
   const exactLabelMatch =
     trimmedSearch.length > 0 &&
     options.some((o) => o.label.toLowerCase() === trimmedSearch.toLowerCase());
@@ -139,17 +152,23 @@ export function SearchableSelect({
     }
   }, [isOpen]);
 
-  // Close dropdown when clicking outside
+  const revertToSelection = () => {
+    const opt = options.find((o) => optionValuesEqual(o.value, value));
+    setInputValue(opt ? opt.label : "");
+    setHasTyped(false);
+    setFocusedIndex(-1);
+  };
+
+  // Close dropdown when clicking outside - discarding any unselected typing.
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
       const isClickInsideContainer = containerRef.current?.contains(target);
       const isClickInsideDropdown = dropdownRef.current?.contains(target);
-      
+
       if (!isClickInsideContainer && !isClickInsideDropdown) {
         setIsOpen(false);
-        setSearchTerm("");
-        setFocusedIndex(-1);
+        revertToSelection();
       }
     };
 
@@ -160,7 +179,8 @@ export function SearchableSelect({
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, value, options]);
 
   // Handle keyboard navigation
   useEffect(() => {
@@ -180,21 +200,17 @@ export function SearchableSelect({
         if (focusedIndex < filteredOptions.length) {
           const option = filteredOptions[focusedIndex];
           if (option) {
-            onChange(option.value);
-            setIsOpen(false);
-            setSearchTerm("");
-            setFocusedIndex(-1);
+            handleSelect(option.value);
           }
         } else if (showCreateNew && onCreateNew) {
-          onCreateNew(searchTerm);
+          onCreateNew(effectiveSearch);
           setIsOpen(false);
-          setSearchTerm("");
+          setHasTyped(false);
           setFocusedIndex(-1);
         }
       } else if (e.key === "Escape") {
         setIsOpen(false);
-        setSearchTerm("");
-        setFocusedIndex(-1);
+        revertToSelection();
       }
     };
 
@@ -202,7 +218,8 @@ export function SearchableSelect({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, focusedIndex, filteredOptions, onChange, showCreateNew, onCreateNew, searchTerm]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, focusedIndex, filteredOptions, onChange, showCreateNew, onCreateNew, effectiveSearch]);
 
   // Scroll focused item into view
   useEffect(() => {
@@ -222,27 +239,28 @@ export function SearchableSelect({
 
   const handleSelect = (optionValue: string | number) => {
     onChange(optionValue);
+    const opt = options.find((o) => optionValuesEqual(o.value, optionValue));
+    setInputValue(opt ? opt.label : "");
+    setHasTyped(false);
     setIsOpen(false);
-    setSearchTerm("");
     setFocusedIndex(-1);
   };
 
-  const handleToggle = () => {
+  const handleFocus = () => {
     if (disabled) return;
-    setIsOpen(!isOpen);
-    if (!isOpen) {
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 0);
-    }
+    setIsOpen(true);
+    setTimeout(() => {
+      inputRef.current?.select();
+    }, 0);
   };
 
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (disabled || required) return;
     onChange(typeof value === "number" ? 0 : "");
+    setInputValue("");
+    setHasTyped(false);
     setIsOpen(false);
-    setSearchTerm("");
     setFocusedIndex(-1);
   };
 
@@ -250,60 +268,62 @@ export function SearchableSelect({
 
   return (
     <div ref={containerRef} className={`relative z-0 ${className}`}>
-      {/* Trigger Button */}
-      <button
-        type="button"
-        onClick={handleToggle}
-        disabled={disabled}
-        className={`w-full rounded-lg border border-zinc-300 bg-white px-4 py-2 text-left text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 ${
-          disabled
-            ? "cursor-not-allowed opacity-50"
-            : "cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600"
-        } ${!selectedOption ? "text-zinc-500 dark:text-zinc-400" : ""}`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate flex-1">{displayValue}</span>
-          <div className="flex items-center gap-1">
-            {canClear && (
-              <button
-                type="button"
-                onClick={handleClear}
-                className="rounded p-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                aria-label="Clear selection"
-              >
-                <svg
-                  className="h-4 w-4 text-zinc-500 dark:text-zinc-400"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            )}
-            <svg
-              className={`h-5 w-5 text-zinc-400 transition-transform ${
-                isOpen ? "rotate-180" : ""
-              }`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+      {/* Trigger / search field - typing here filters the dropdown directly */}
+      <div className="relative">
+        <input
+          ref={inputRef}
+          type="text"
+          value={inputValue}
+          onChange={(e) => {
+            setInputValue(e.target.value);
+            setHasTyped(true);
+            setIsOpen(true);
+            setFocusedIndex(-1);
+          }}
+          onFocus={handleFocus}
+          onClick={() => {
+            if (!disabled) setIsOpen(true);
+          }}
+          placeholder={placeholder}
+          disabled={disabled}
+          autoComplete="off"
+          className={`w-full rounded-lg border border-zinc-300 bg-white px-4 py-2 pr-9 text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 ${
+            disabled ? "cursor-not-allowed opacity-50" : ""
+          }`}
+        />
+        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center gap-1 pr-2">
+          {canClear && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="pointer-events-auto rounded p-0.5 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+              aria-label="Clear selection"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
+              <svg
+                className="h-4 w-4 text-zinc-500 dark:text-zinc-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
+              </svg>
+            </button>
+          )}
+          <svg
+            className={`h-5 w-5 text-zinc-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
         </div>
-      </button>
+      </div>
 
       {/* Dropdown - Rendered via Portal */}
       {isOpen && typeof document !== "undefined" && createPortal(
@@ -321,21 +341,6 @@ export function SearchableSelect({
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          {/* Search Input */}
-          <div className="shrink-0 border-b border-zinc-200 p-2 dark:border-zinc-700">
-            <input
-              ref={inputRef}
-              type="text"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setFocusedIndex(-1);
-              }}
-              placeholder={searchPlaceholder}
-              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-            />
-          </div>
-
           {/* Options List */}
           <ul
             ref={listRef}
@@ -371,9 +376,9 @@ export function SearchableSelect({
                     role="option"
                     onClick={() => {
                       if (onCreateNew) {
-                        onCreateNew(searchTerm);
+                        onCreateNew(effectiveSearch);
                         setIsOpen(false);
-                        setSearchTerm("");
+                        setHasTyped(false);
                         setFocusedIndex(-1);
                       }
                     }}
@@ -385,7 +390,7 @@ export function SearchableSelect({
                     }`}
                   >
                     <span className="font-medium">
-                      {createNewLabel ? createNewLabel(searchTerm) : `Create "${searchTerm}"`}
+                      {createNewLabel ? createNewLabel(effectiveSearch) : `Create "${effectiveSearch}"`}
                     </span>
                   </li>
                 )}
@@ -408,4 +413,3 @@ export function SearchableSelect({
     </div>
   );
 }
-

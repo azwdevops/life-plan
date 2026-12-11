@@ -218,7 +218,7 @@ export function OpsGuardianProjectsListContent() {
         open={drawerOpen}
         onClose={closeDrawer}
         title={editingProject ? "Edit Project" : "New Project"}
-        width="sm"
+        width="4xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

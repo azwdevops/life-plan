@@ -30,6 +30,7 @@ from api.v1.endpoints import (
     youtube,
     linkedin,
     ops_guardian_projects,
+    ops_guardian_logs,
 )
 
 api_router = APIRouter()
@@ -113,5 +114,10 @@ api_router.include_router(
     ops_guardian_projects.router,
     prefix="/ops-guardian/projects",
     tags=["ops-guardian-projects"],
+)
+api_router.include_router(
+    ops_guardian_logs.router,
+    prefix="/ops-guardian/logs",
+    tags=["ops-guardian-logs"],
 )
 

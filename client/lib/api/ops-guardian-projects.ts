@@ -5,12 +5,20 @@ if (!API_BASE_URL) {
   throw new Error("NEXT_PUBLIC_API_URL environment variable is required");
 }
 
+export interface OpsGuardianProjectLogApi {
+  id: number;
+  log_name: string;
+  log_location: string;
+  enabled: boolean;
+}
+
 export interface OpsGuardianProjectApi {
   id: number;
   name: string;
   url: string;
   is_live: boolean;
   created_at: string;
+  logs: OpsGuardianProjectLogApi[];
 }
 
 function authJsonHeaders(token: string): HeadersInit {

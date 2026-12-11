@@ -133,6 +133,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
     opsGuardian: [
       { icon: "📁", label: "Projects", href: "/ops-guardian/projects" },
       { icon: "✅", label: "Deploy Checklist", href: "/ops-guardian/deploy-checklist" },
+      { icon: "📜", label: "Logs", href: "/ops-guardian/logs" },
     ] as Array<{ icon: string; label: string; href: string }>,
     supportSettings: [
       { icon: "💬", label: "Feedback", href: "/support-settings" },
@@ -205,7 +206,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
                         </span>
                       </button>
                       {expandedMenus.includes(item.subMenuKey) && (
-                        <ul className="mt-1 ml-4 space-y-0.5 rounded-lg bg-green-200/80 p-1 dark:bg-green-800/80">
+                        <ul className="mt-1 ml-8 space-y-0.5 border-l-2 border-zinc-200 pl-0 dark:border-zinc-700">
                           {subMenuItems[item.subMenuKey as keyof typeof subMenuItems].map((subItem) => {
                             const isSubActive =
                               pathname === subItem.href ||
@@ -218,7 +219,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
                                   className={`flex items-center gap-2 rounded-lg px-2 py-1 transition-colors ${
                                     isSubActive
                                       ? "bg-blue-600 text-white dark:bg-blue-600 dark:text-white"
-                                      : "text-zinc-700 hover:bg-green-300 dark:text-zinc-200 dark:hover:bg-green-700"
+                                      : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
                                   }`}
                                   onClick={() => {
                                     if (typeof window !== "undefined" && window.innerWidth < 1024) {

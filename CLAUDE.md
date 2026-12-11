@@ -4,6 +4,10 @@ FastAPI backend (`server/`) + Next.js App Router frontend (`client/`). See conve
 
 ## Frontend conventions
 
+### No page titles/headers
+
+Don't add a page `<h1>`/title to any new page's content component (e.g. "System Logs", "Projects"). Navigating to the page already makes it clear what it is — a title is redundant. This applies beyond the existing "no redundant page title next to tabs" rule below: it's a general default for every new page, tabbed or not.
+
 ### Tabbed pages (e.g. `money-flow`, `personal-growth`, `developer-growth`, `productivity`)
 
 Pages that combine multiple sub-pages into tabs must render the tab bar in the **main content area**, not the `Header`'s `centerContent`/`subHeaderContent`. The header is shared chrome (nav, timers, avatar, theme toggle) and gets cluttered when pages inject their own titles/controls into it.
@@ -39,7 +43,7 @@ Pattern:
   open={open}
   onClose={onClose}
   title="New goal"
-  width="sm" // sm | md | lg | xl
+  width="4xl" // default — sm | md | lg | xl | 2xl | 3xl | 4xl | 5xl | full; only go narrower/wider if explicitly asked
   actions={<button onClick={...}>Add</button>} // optional: search input, "Add" button, etc. — sits between title and close button
 >
   {/* form or list content */}
@@ -47,6 +51,7 @@ Pattern:
 ```
 
 Rules:
+- Default `width` is `"4xl"` (set as the component's own default in `RightDrawer.tsx`, so omitting the prop is enough). Only use a narrower or wider width when explicitly asked to for that specific drawer.
 - `RightDrawer` is always mounted (not `{open && <RightDrawer/>}`) so open/close is a pure CSS `transform` transition, not a mount/unmount pop-in. Keep it that way — conditionally mounting it reintroduces the jank this was built to fix.
 - When one `RightDrawer`-based flow can open another on top of it (e.g. an "Add" form opened from within a list drawer), pass `stackLevel` (parent's level + 1) so z-index and Escape-to-close stack correctly — see `client/components/drawerStack.ts`.
 - New add/edit/detail/picker flows should use `RightDrawer`. `Dialog.tsx` (centered modal) still exists for short confirm/cancel prompts (e.g. delete confirmation) — don't migrate those without being asked, but don't add new centered dialogs for anything more than that either.

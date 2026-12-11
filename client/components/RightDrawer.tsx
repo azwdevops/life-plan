@@ -11,7 +11,7 @@ interface RightDrawerProps {
   /** Extra controls shown in the header, between the title and the close button (e.g. a search input, an "Add" button). */
   actions?: ReactNode;
   children: ReactNode;
-  /** @default "sm" */
+  /** @default "4xl" */
   width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full";
   /** Set to 1+ when this drawer can open on top of another already-open drawer, so z-index and Escape-to-close stack correctly. @default 0 */
   stackLevel?: number;
@@ -48,7 +48,7 @@ export function RightDrawer({
   title,
   actions,
   children,
-  width = "sm",
+  width = "4xl",
   stackLevel = 0,
 }: RightDrawerProps) {
   const [mounted, setMounted] = useState(false);
