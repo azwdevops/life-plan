@@ -102,7 +102,15 @@ export async function deleteOpsGuardianProject(token: string, projectId: number)
   }
 }
 
-export async function checkOpsGuardianProjectUrl(token: string, url: string): Promise<"Online" | "Offline"> {
+export interface OpsGuardianProjectUrlStatusApi {
+  status: "Online" | "Offline";
+  response_time_ms: number | null;
+}
+
+export async function checkOpsGuardianProjectUrl(
+  token: string,
+  url: string
+): Promise<OpsGuardianProjectUrlStatusApi> {
   const qs = new URLSearchParams({ url });
   const response = await fetch(`${API_BASE_URL}/api/v1/ops-guardian/projects/check-url?${qs.toString()}`, {
     method: "GET",
@@ -112,8 +120,7 @@ export async function checkOpsGuardianProjectUrl(token: string, url: string): Pr
     throw new Error("Unauthorized");
   }
   if (!response.ok) {
-    return "Offline";
+    return { status: "Offline", response_time_ms: null };
   }
-  const body = (await response.json()) as { status: "Online" | "Offline" };
-  return body.status;
+  return (await response.json()) as OpsGuardianProjectUrlStatusApi;
 }

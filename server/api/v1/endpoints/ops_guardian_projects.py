@@ -1,4 +1,5 @@
 import re
+import time
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -155,8 +156,13 @@ async def check_ops_guardian_project_url(
     url: str = Query(...),
     _: User = Depends(require_groups("admin")),
 ):
+    start = time.monotonic()
     try:
         response = httpx.get(url, timeout=10.0, follow_redirects=True)
-        return OpsGuardianProjectUrlStatus(status="Online" if response.is_success else "Offline")
+        elapsed_ms = round((time.monotonic() - start) * 1000)
+        return OpsGuardianProjectUrlStatus(
+            status="Online" if response.is_success else "Offline",
+            response_time_ms=elapsed_ms if response.is_success else None,
+        )
     except httpx.HTTPError:
         return OpsGuardianProjectUrlStatus(status="Offline")

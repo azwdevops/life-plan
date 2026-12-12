@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RightDrawer } from "@/components/RightDrawer";
 import { Dialog } from "@/components/Dialog";
 import { RowActionsMenu } from "@/components/azw-books/RowActionsMenu";
+import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { checkOpsGuardianProjectUrl, type OpsGuardianProjectApi } from "@/lib/api/ops-guardian-projects";
 import {
@@ -13,10 +14,14 @@ import {
   useDeleteOpsGuardianProject,
 } from "@/lib/hooks/use-ops-guardian-projects";
 
-function IconPlus({ className }: { className?: string }) {
+function IconRefresh({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+      />
     </svg>
   );
 }
@@ -66,6 +71,12 @@ interface FormState {
   is_live: boolean;
 }
 
+interface ProjectStatusState {
+  status: "Online" | "Offline" | "Checking";
+  responseTimeMs: number | null;
+  lastCheckedAt: Date | null;
+}
+
 const EMPTY_FORM: FormState = { name: "", url: "", is_live: false };
 
 export function OpsGuardianProjectsListContent() {
@@ -81,17 +92,34 @@ export function OpsGuardianProjectsListContent() {
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OpsGuardianProjectApi | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [urlStatus, setUrlStatus] = useState<Record<number, "Online" | "Offline" | "Checking">>({});
+  const [projectStatus, setProjectStatus] = useState<Record<number, ProjectStatusState>>({});
+
+  const checkProjectStatus = useCallback(
+    async (project: OpsGuardianProjectApi) => {
+      if (!token) return;
+      setProjectStatus((prev) => ({
+        ...prev,
+        [project.id]: { status: "Checking", responseTimeMs: null, lastCheckedAt: null },
+      }));
+      const result = await checkOpsGuardianProjectUrl(token, project.url);
+      setProjectStatus((prev) => ({
+        ...prev,
+        [project.id]: {
+          status: result.status,
+          responseTimeMs: result.response_time_ms,
+          lastCheckedAt: new Date(),
+        },
+      }));
+    },
+    [token]
+  );
+
+  const refreshAllStatuses = useCallback(() => {
+    projects.filter((p) => p.is_live).forEach((project) => void checkProjectStatus(project));
+  }, [projects, checkProjectStatus]);
 
   useEffect(() => {
-    if (!token) return;
-    projects.forEach((project) => {
-      if (!project.is_live) return;
-      setUrlStatus((prev) => ({ ...prev, [project.id]: "Checking" }));
-      void checkOpsGuardianProjectUrl(token, project.url).then((status) => {
-        setUrlStatus((prev) => ({ ...prev, [project.id]: status }));
-      });
-    });
+    refreshAllStatuses();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects, token]);
 
@@ -143,21 +171,28 @@ export function OpsGuardianProjectsListContent() {
   };
 
   const saving = createMutation.isPending || updateMutation.isPending;
+  const anyChecking = Object.values(projectStatus).some((s) => s.status === "Checking");
+
+  const headerActions = useMemo(
+    () => [
+      {
+        label: "Refresh Status",
+        onClick: refreshAllStatuses,
+        disabled: anyChecking,
+        icon: <IconRefresh className="h-4 w-4" />,
+      },
+      {
+        label: "Add Project",
+        onClick: openAddDrawer,
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [anyChecking, refreshAllStatuses]
+  );
+  usePageHeaderActions(headerActions);
 
   return (
-    <div className="container mx-auto px-4 py-6 md:px-6 md:py-8">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 sm:text-3xl">Projects</h1>
-        <button
-          type="button"
-          onClick={openAddDrawer}
-          className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-2 text-sm font-semibold text-white hover:bg-purple-700"
-        >
-          <IconPlus className="h-4 w-4" />
-          Add Project
-        </button>
-      </div>
-
+    <div className="container mx-auto px-4 pt-3 pb-6 md:px-6 md:pt-4 md:pb-8">
       {isLoading ? (
         <p className="py-8 text-center text-sm text-zinc-600 dark:text-zinc-400">Loading projects…</p>
       ) : projects.length === 0 ? (
@@ -168,49 +203,82 @@ export function OpsGuardianProjectsListContent() {
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {projects.map((project) => (
-            <li
-              key={project.id}
-              className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                    {project.name}
-                  </h2>
-                  <a
-                    href={project.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 flex items-center gap-1 truncate text-sm text-blue-600 hover:text-blue-800 dark:text-blue-400"
-                  >
-                    <IconExternalLink className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{project.url}</span>
-                  </a>
-                </div>
-                <RowActionsMenu
-                  ariaLabel="More actions for this project"
-                  items={[
-                    { label: "Edit", onClick: () => openEditDrawer(project) },
-                    {
-                      label: "Delete",
-                      onClick: () => {
-                        setDeleteTarget(project);
-                        setDeleteError(null);
+          {projects.map((project) => {
+            const status = project.is_live ? projectStatus[project.id] ?? null : null;
+            return (
+              <li
+                key={project.id}
+                className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                      {project.name}
+                    </h2>
+                    <a
+                      href={project.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 flex items-center gap-1 truncate text-sm text-blue-600 hover:text-blue-800 dark:text-blue-400"
+                    >
+                      <IconExternalLink className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{project.url}</span>
+                    </a>
+                  </div>
+                  <RowActionsMenu
+                    ariaLabel="More actions for this project"
+                    items={[
+                      { label: "Edit", onClick: () => openEditDrawer(project) },
+                      {
+                        label: "Delete",
+                        onClick: () => {
+                          setDeleteTarget(project);
+                          setDeleteError(null);
+                        },
+                        danger: true,
                       },
-                      danger: true,
-                    },
-                  ]}
-                />
-              </div>
-              <div className="mt-3 flex items-center justify-between">
-                <StatusBadge status={project.is_live ? urlStatus[project.id] ?? "Checking" : null} />
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {new Date(project.created_at).toLocaleDateString()}
-                </span>
-              </div>
-            </li>
-          ))}
+                    ]}
+                  />
+                </div>
+
+                <div className="mt-3 flex items-center justify-between">
+                  <StatusBadge status={status?.status ?? (project.is_live ? "Checking" : null)} />
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {new Date(project.created_at).toLocaleDateString()}
+                  </span>
+                </div>
+
+                {project.is_live && (
+                  <div className="mt-2 space-y-1 divide-y divide-zinc-100 dark:divide-zinc-800">
+                    <div className="flex items-center justify-between py-1 text-xs">
+                      <span className="text-zinc-500 dark:text-zinc-400">Response Time</span>
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                        {status?.responseTimeMs != null ? `${status.responseTimeMs}ms` : "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between py-1 text-xs">
+                      <span className="text-zinc-500 dark:text-zinc-400">Last Check</span>
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                        {status?.lastCheckedAt ? status.lastCheckedAt.toLocaleTimeString() : "—"}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {project.is_live && (
+                  <button
+                    type="button"
+                    onClick={() => void checkProjectStatus(project)}
+                    disabled={status?.status === "Checking"}
+                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  >
+                    <IconRefresh className={`h-3.5 w-3.5 ${status?.status === "Checking" ? "animate-spin" : ""}`} />
+                    Check Status
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -218,7 +286,6 @@ export function OpsGuardianProjectsListContent() {
         open={drawerOpen}
         onClose={closeDrawer}
         title={editingProject ? "Edit Project" : "New Project"}
-        width="4xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

@@ -49,3 +49,4 @@ class OpsGuardianProjectUpdate(BaseModel):
 
 class OpsGuardianProjectUrlStatus(BaseModel):
     status: str
+    response_time_ms: int | None = None

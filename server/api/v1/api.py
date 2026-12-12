@@ -31,6 +31,8 @@ from api.v1.endpoints import (
     linkedin,
     ops_guardian_projects,
     ops_guardian_logs,
+    system_monitor,
+    ops_guardian_issues,
 )
 
 api_router = APIRouter()
@@ -119,5 +121,15 @@ api_router.include_router(
     ops_guardian_logs.router,
     prefix="/ops-guardian/logs",
     tags=["ops-guardian-logs"],
+)
+api_router.include_router(
+    system_monitor.router,
+    prefix="/ops-guardian/system-monitor",
+    tags=["ops-guardian-system-monitor"],
+)
+api_router.include_router(
+    ops_guardian_issues.router,
+    prefix="/ops-guardian/issues",
+    tags=["ops-guardian-issues"],
 )
 
