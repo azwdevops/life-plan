@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     # (not the OAuth flow above). Optional at startup - backup endpoints return a
     # clear error if unset, rather than crashing the whole app before they're configured.
     GOOGLE_DRIVE_SCOPE: str = _env_config("LIFE_PLAN_GOOGLE_DRIVE_SCOPE", default="https://www.googleapis.com/auth/drive")
-    GOOGLE_DRIVE_SERVICE_ACCOUNT_FILE: str = _env_config("LIFE_PLAN_GOOGLE_DRIVE_SERVICE_ACCOUNT_FILE", default="")
+    GOOGLE_DRIVE_SERVICE_ACCOUNT_FILE: str = _env_config("SERVICE_ACCOUNT_FILE", default="")
 
     # Optional - only needed if a MongoDB backup config is ever added. PostgreSQL backups
     # reuse DATABASE_URL above instead of needing their own credentials here.
