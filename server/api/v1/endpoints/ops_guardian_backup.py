@@ -1,3 +1,4 @@
+import logging
 import threading
 from datetime import datetime
 from typing import Any, Dict
@@ -21,6 +22,7 @@ from schemas.ops_guardian_backup import (
 )
 
 router = APIRouter()
+logger = logging.getLogger("uvicorn.error")
 
 RETENTION_COUNT = 30
 _active_db_backups: set[int] = set()
@@ -103,6 +105,7 @@ def _run_db_backup_task(backup_id: int) -> None:
         db_backup.latest_backup_datetime = datetime.utcnow()
         db.commit()
     except Exception:
+        logger.exception("Database backup failed for backup_id=%s", backup_id)
         db.rollback()
     finally:
         _active_db_backups.discard(backup_id)
@@ -120,6 +123,7 @@ def _run_file_backup_task(backup_id: int) -> None:
 
         run_incremental_file_backup(file_backup, db)
     except Exception:
+        logger.exception("File backup failed for backup_id=%s", backup_id)
         db.rollback()
     finally:
         _active_file_backups.discard(backup_id)
