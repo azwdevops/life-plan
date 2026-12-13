@@ -136,6 +136,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
       { icon: "📜", label: "Logs", href: "/ops-guardian/logs" },
       { icon: "🖥️", label: "System Monitor", href: "/ops-guardian/system-monitor" },
       { icon: "🐞", label: "Issue Tracking", href: "/ops-guardian/issues" },
+      { icon: "💾", label: "Backup Management", href: "/ops-guardian/backup-management" },
     ] as Array<{ icon: string; label: string; href: string }>,
     supportSettings: [
       { icon: "💬", label: "Feedback", href: "/support-settings" },

@@ -5,7 +5,6 @@ import { RightDrawer } from "@/components/RightDrawer";
 import { Dialog } from "@/components/Dialog";
 import { RowActionsMenu } from "@/components/azw-books/RowActionsMenu";
 import { SearchableSelect } from "@/components/SearchableSelect";
-import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { useOpsGuardianProjects } from "@/lib/hooks/use-ops-guardian-projects";
 import {
   useAddIssueComment,
@@ -154,9 +153,6 @@ export function OpsGuardianIssuesContent() {
       });
     }
   };
-
-  const headerActions = useMemo(() => [{ label: "New Issue", onClick: openCreateIssueDrawer }], [openCreateIssueDrawer]);
-  usePageHeaderActions(headerActions);
 
   // --- Category drawer ---
   const [categoryDrawerOpen, setCategoryDrawerOpen] = useState(false);
@@ -339,13 +335,22 @@ export function OpsGuardianIssuesContent() {
             />
           </div>
         </div>
-        <button
-          type="button"
-          onClick={openCreateCategoryDrawer}
-          className="shrink-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-        >
-          Add Category
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={openCreateCategoryDrawer}
+            className="shrink-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+          >
+            Add Category
+          </button>
+          <button
+            type="button"
+            onClick={openCreateIssueDrawer}
+            className="shrink-0 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 dark:bg-blue-500"
+          >
+            New Issue
+          </button>
+        </div>
       </div>
 
       {issuesLoading ? (

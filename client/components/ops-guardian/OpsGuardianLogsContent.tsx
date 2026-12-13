@@ -16,6 +16,26 @@ import {
 } from "@/lib/hooks/use-ops-guardian-logs";
 import type { OpsGuardianProjectLogApi } from "@/lib/api/ops-guardian-projects";
 
+function IconCopy({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+      />
+    </svg>
+  );
+}
+
+function IconCheck({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+  );
+}
+
 interface LogEntryForm {
   id: number | string;
   log_name: string;
@@ -36,6 +56,7 @@ export function OpsGuardianLogsContent() {
   const [logLines, setLogLines] = useState<string[]>([]);
   const [viewerMessage, setViewerMessage] = useState<string | null>(null);
   const [pendingSelectLogName, setPendingSelectLogName] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const [configureOpen, setConfigureOpen] = useState(false);
   const [configureLogs, setConfigureLogs] = useState<LogEntryForm[]>([]);
@@ -109,6 +130,17 @@ export function OpsGuardianLogsContent() {
       }
     } catch (err) {
       setViewerMessage(err instanceof Error ? err.message : "Failed to read log file");
+    }
+  };
+
+  const handleCopy = async () => {
+    if (logLines.length === 0) return;
+    try {
+      await navigator.clipboard.writeText(logLines.join("\n"));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setViewerMessage("Failed to copy to clipboard");
     }
   };
 
@@ -285,6 +317,16 @@ export function OpsGuardianLogsContent() {
               className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
             >
               {readLogFile.isPending ? "Refreshing…" : "Refresh"}
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              disabled={logLines.length === 0}
+              aria-label="Copy log contents"
+              title="Copy log contents"
+              className="rounded-lg border border-zinc-300 bg-white p-2 text-zinc-700 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
+            >
+              {copied ? <IconCheck className="h-4 w-4" /> : <IconCopy className="h-4 w-4" />}
             </button>
             <button
               type="button"

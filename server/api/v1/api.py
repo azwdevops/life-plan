@@ -33,6 +33,7 @@ from api.v1.endpoints import (
     ops_guardian_logs,
     system_monitor,
     ops_guardian_issues,
+    ops_guardian_backup,
 )
 
 api_router = APIRouter()
@@ -131,5 +132,10 @@ api_router.include_router(
     ops_guardian_issues.router,
     prefix="/ops-guardian/issues",
     tags=["ops-guardian-issues"],
+)
+api_router.include_router(
+    ops_guardian_backup.router,
+    prefix="/ops-guardian/backups",
+    tags=["ops-guardian-backups"],
 )
 

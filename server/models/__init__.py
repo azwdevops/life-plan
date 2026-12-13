@@ -55,6 +55,7 @@ from models.linkedin_page import LinkedinPage, LinkedinPagePostingTime, Linkedin
 from models.ops_guardian_project import OpsGuardianProject
 from models.ops_guardian_project_log import OpsGuardianProjectLog
 from models.ops_guardian_issue import OpsGuardianIssue, OpsGuardianIssueCategory, OpsGuardianIssueComment
+from models.ops_guardian_backup import OpsGuardianDatabaseBackup, OpsGuardianFileBackup, OpsGuardianFileBackupState
 
 __all__ = [
     "User",

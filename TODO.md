@@ -1,13 +1,23 @@
 # TODO
 
-## Drop the manual prod/dev flag in other projects (not started)
+## Drop the manual prod/dev flag in other projects (in progress)
 
 Life-plan never needs a manual "is this production?" flag to decide whether
 API calls hit `localhost:8000` or the live domain — other projects
 (`azwgroup`, `biz-poa`, `biz-supa`, `biz-yangu`, `payofina`, `pos-yangu`,
 `azwlyrics`) do, and forgetting to flip it before pushing has caused dev
-requests to hit production. Investigated why life-plan doesn't need one: see
-conversation — every API call reads a single env var
+requests to hit production. **Done for `azwgroup` (turned out not
+applicable — already automatic via Vite), `biz-supa`, `biz-poa`** (both had
+a real manual flag, fixed via `process.env.NODE_ENV === "production"` —
+Next's own dev/build mode switch, equivalent to the `NEXT_PUBLIC_*` +
+`.env.local` approach below but simpler since these apps only ever build
+once, locally, before committing the static export), **`payofina`, and
+`biz-yangu`** (both real manual flags, Vite, fixed via
+`import.meta.env.PROD`, same as azwgroup — biz-yangu's was actually caught
+sitting at `false` in committed code, which would have broken its next
+production build). Still to check: `pos-yangu`, `azwlyrics`. Investigated
+why life-plan doesn't need one: see conversation — every API call reads a
+single env var
 (`process.env.NEXT_PUBLIC_API_URL`, falls back to `http://localhost:8000`),
 and Next.js itself automatically loads a different `.env*` file depending on
 whether `next dev` (development mode) or `next build`/`next start`
@@ -36,15 +46,16 @@ Vite) first, then apply the matching pattern above and test that a dev run
 hits localhost while a production build picks up the real domain, before
 removing whatever manual flag that project currently has.
 
-## Replicate Jenkins deploy hardening to other apps (not started)
+## Replicate Jenkins deploy hardening to other apps (in progress)
 
 Life-plan's Jenkins→Contabo deploy pipeline was hardened to shrink the blast
 radius of a leaked SSH key (previously: full interactive shell as `ubuntu`,
 who had unscoped passwordless sudo — a leaked key meant full root). This is
-done for life-plan. The same pattern still needs to be applied, one app at a
-time, to: `azwgroup`, `biz-poa`, `biz-supa`, `biz-yangu`, `payofina`,
-`pos-yangu`, `azwlyrics`. Not started — waiting on the user to give workspace
-paths for each app later.
+done for life-plan, `azwgroup`, `biz-supa`, `biz-poa`, `payofina`, and
+`biz-yangu` (code side; each still needs its server-side `dispatch.sh`
+line + deploy script applied by hand and a real Jenkins run to confirm).
+The same pattern still needs to be applied to: `pos-yangu`, `azwlyrics` —
+waiting on the user to resume for each.
 
 ### What was done for life-plan
 
@@ -68,18 +79,24 @@ paths for each app later.
    - `/opt/deploy_scripts/dispatch.sh` (server-side, root-owned, `chmod 755`
      so `ubuntu` can't tamper with it even if compromised) reads
      `$SSH_ORIGINAL_COMMAND` and runs one of a whitelisted set of per-app
-     deploy scripts:
+     deploy scripts. A backup copy (disaster-recovery only, not
+     auto-synced) lives at
+     `/home/azwzach/github-mine/DevOps/deploy_scripts/dispatch.sh`, kept
+     current there every time a new app's `case` line is added — current
+     content (life-plan + azwgroup onboarded):
      ```bash
      #!/usr/bin/env bash
      set -e
      case "$SSH_ORIGINAL_COMMAND" in
        life-plan) exec /opt/deploy_scripts/life-plan-deploy.sh ;;
+       azwgroup) exec /opt/deploy_scripts/azwgroup-deploy.sh ;;
        *) echo "Unknown deploy target: '$SSH_ORIGINAL_COMMAND'" >&2; exit 1 ;;
      esac
      ```
-     **To onboard a new app: add one more `case` line here** pointing at
-     that app's own deploy script, e.g. `azwgroup) exec
-     /opt/deploy_scripts/azwgroup-deploy.sh ;;`.
+     **To onboard a new app: add one more `case` line here** (above the
+     `*)` catch-all — order matters in bash `case`) pointing at that app's
+     own deploy script, and update the backup copy in `deploy_scripts/` to
+     match.
 
 3. **Per-app deploy script** (server-side, root-owned) —
    `/opt/deploy_scripts/life-plan-deploy.sh` for life-plan. A backup copy of
@@ -211,6 +228,197 @@ paths for each app later.
       confirmed working, if the app had a separate unrestricted key before —
       otherwise leave other apps' existing keys untouched until each is
       migrated.
+
+### azwgroup — done, verified
+
+Workspace: `/home/azwzach/github-mine/fastapi-nextjs/azwgroup`. Backend only
+(FastAPI, `python-decouple`, Postgres via `asyncpg`); DB URL env var is
+`AZWGROUP_DATABASE_URL`, loaded from `server/.env`. Current Jenkinsfile only
+ever deployed the backend (git pull → venv → `alembic upgrade head` →
+restart `nginx-main`/`uvi-azwgroup`) — no frontend build/PM2 step existed in
+Jenkins before this, and none was added. Correction: client is **Vite**, not
+Next.js as `deploy.sh`'s comments claim — confirmed via
+`client/vite.config.ts` and `client/src/lib/globals.ts` using
+`import.meta.env.PROD`/`import.meta.env.DEV`. Frontend is a static export
+copied to nginx manually per `deploy.sh`, left untouched. `uvi-azwgroup` was
+already covered by the narrowed sudoers rule from life-plan's hardening — no
+sudoers change needed.
+
+**Prod/dev flag item, checked for azwgroup specifically: already fine, no
+action needed.** `globals.ts`'s `production = import.meta.env.PROD` is
+Vite's own automatic build-mode flag (true for `vite build`, false for
+`vite dev`) — not a manual boolean anyone has to flip. Searched the rest of
+`server/` and the client root for any other manual flag (`PRODUCTION =`,
+`DEBUG =`, a `.env.production` override) and found none. So azwgroup should
+be marked done/not-applicable for the "drop the manual prod/dev flag" TODO
+above — the manual-flag problem, if it's real, must live in one of the
+*other* apps (biz-poa, biz-supa, biz-yangu, payofina, pos-yangu, azwlyrics),
+not azwgroup. Re-check there when picked up.
+
+- [x] `Jenkinsfile` updated to the bare-ssh pattern (`jenkins_dispatch_to_contabo`
+      key, argument `"azwgroup"`).
+- [x] Server-side: `azwgroup) exec /opt/deploy_scripts/azwgroup-deploy.sh ;;`
+      added to `/opt/deploy_scripts/dispatch.sh` by the user (first Jenkins
+      run failed with `Unknown deploy target: 'azwgroup'` because this line
+      was initially missing; added, then retested successfully). Backup
+      copy at `DevOps/deploy_scripts/dispatch.sh` matches.
+- [x] Server-side: `/opt/deploy_scripts/azwgroup-deploy.sh` created
+      (root-owned `chmod 755`), backed up at
+      `DevOps/deploy_scripts/azwgroup-deploy.sh`.
+- [x] **User confirmed a real Jenkins run succeeded end-to-end.** azwgroup
+      is fully onboarded.
+- [x] Prod/dev flag item for azwgroup: confirmed not applicable (see above)
+      — no manual flag exists, nothing to change.
+- [ ] Old shared key (`jenkins_to_contabo_server`) stays in `authorized_keys`
+      for now — other apps still use it until each is migrated in turn.
+
+### biz-supa — code side done, waiting on user's server-side steps + test
+
+Workspace: `/home/azwzach/github-mine/django-nextjs/biz-supa`. **Different
+stack from life-plan/azwgroup — Django (not FastAPI).** Backend settings
+already auto-select dev/prod via `config.settings.__init__` reading
+`BIZ_SUPA_ENVIRONMENT` (decouple) — no manual backend flag, nothing to
+change there. DB is split into `BIZ_SUPA_DB_NAME`/`DB_USER`/
+`DB_USER_PASSWORD`/`DB_HOST` env vars (no single DATABASE_URL), loaded from
+`server/.env` via decouple's automatic upward search — no `set -a; source
+.env` needed in the deploy script since Django reads it itself once `cd
+server` happens. Existing DB backup is Django-side, not `pg_dump`: `python
+manage.py shell -c "...upload_deployment_database_backup_file_as_sql()"`
+uploads to Google Drive — kept as-is in the new deploy script rather than
+replaced with the pg_dump pattern used for life-plan/azwgroup. Services:
+`nginx-main` (shared), `uvi-biz-supa`, `celery-worker-biz-supa` — both
+already covered by the existing narrowed sudoers rule, no sudoers change
+needed. Frontend is Next.js statically exported (`next build` → `out/` →
+copied into `server/build/`, which is committed straight to git) and served
+by Django as static files — not PM2/node-server, so no frontend build step
+belongs in the deploy script; the user builds and commits it locally.
+
+**Prod/dev flag item, checked for biz-supa specifically: confirmed real,
+now fixed.** `client/src/config/app.ts` had `export const IS_PRODUCTION =
+true;` — a manually-flipped boolean picking the API origin
+(`bizsupa.azwgroup.com` vs `localhost:8000`), with a comment literally
+saying "Flip to true for production". Changed to
+`process.env.NODE_ENV === "production"`, which Next.js sets automatically
+(`next build` → production, `next dev` → development) — same fix pattern as
+azwgroup's Vite `import.meta.env.PROD`, just Next's equivalent. Updated a
+stale comment in `client/src/lib/pwa.ts` that described the old flag as
+"manually-flipped" (its hostname-check fallback logic is still needed and
+unchanged — a committed production build served over localhost would still
+read `NODE_ENV=production`, so the PWA-name-suffix workaround stays).
+
+- [x] `Jenkinsfile` updated to the bare-ssh pattern (`jenkins_dispatch_to_contabo`
+      key, argument `"biz-supa"`).
+- [x] `biz-supa) exec /opt/deploy_scripts/biz-supa-deploy.sh ;;` added to
+      `DevOps/deploy_scripts/dispatch.sh` (backup copy) — **user still needs
+      to add this same line to the real server-side
+      `/opt/deploy_scripts/dispatch.sh`**, same as azwgroup's first-run
+      failure.
+- [x] `DevOps/deploy_scripts/biz-supa-deploy.sh` written (backup copy,
+      644, matching the others) — **user still needs to create
+      `/opt/deploy_scripts/biz-supa-deploy.sh` on the server from this
+      content** (root-owned, `chmod 755`).
+- [x] Prod/dev flag fixed in code (`config/app.ts` + `pwa.ts` comment).
+- [ ] User applies the two server-side pieces by hand, triggers a manual
+      Jenkins run, confirms success — same as azwgroup.
+
+### biz-poa — code side done, waiting on user's server-side steps + test
+
+Workspace: `/home/azwzach/github-mine/django-nextjs/biz-poa`. Same Django
+stack/shape as biz-supa: backend auto-selects dev/prod via
+`BIZ_POA_ENVIRONMENT` (decouple), DB split into `BIZ_POA_DB_NAME`/`DB_USER`/
+`DB_USER_PASSWORD`/`DB_HOST` from `server/.env`, Google-Drive DB backup via
+the same `upload_deployment_database_backup_file_as_sql()` management
+command, static-exported Next.js frontend committed into `server/build/`.
+Only difference: **no celery worker** — just `nginx-main` + `uvi-biz-poa`,
+both already covered by the existing sudoers rule.
+
+**Prod/dev flag: also confirmed real, now fixed.** Same
+`IS_PRODUCTION = true` pattern in `client/src/config/app.ts`, fixed the same
+way (`process.env.NODE_ENV === "production"`). No `pwa.ts` in this app, so
+no second file to touch.
+
+- [x] `Jenkinsfile` updated to the bare-ssh pattern, argument `"biz-poa"`.
+- [x] `biz-poa) exec /opt/deploy_scripts/biz-poa-deploy.sh ;;` added to
+      `DevOps/deploy_scripts/dispatch.sh` (backup copy) — **user still needs
+      to add this line to the real server-side
+      `/opt/deploy_scripts/dispatch.sh`**.
+- [x] `DevOps/deploy_scripts/biz-poa-deploy.sh` written (backup copy, 644)
+      — **user still needs to create
+      `/opt/deploy_scripts/biz-poa-deploy.sh` on the server from this
+      content** (root-owned, `chmod 755`).
+- [x] Prod/dev flag fixed in code (`config/app.ts`).
+- [ ] User applies the two server-side pieces by hand, triggers a manual
+      Jenkins run, confirms success.
+
+### payofina — code side done, waiting on user's server-side steps + test
+
+Workspace: `/home/azwzach/github-mine/django-nextjs/payofina`. Django
+backend (settings module `payofina.settings`, not an `apps/` package —
+backup command is `core.utils_db_backup`, not `apps.core...`), **Vite**
+frontend (not Next.js — confirmed via `client/vite.config.js`). Backend
+already auto-selects dev/prod via `PAYOFINA_PRODUCTION` env var (decouple,
+int flag, default `1`) picking `.production`/`.dev` settings modules — no
+backend change needed. DB vars: `DB_NAME_PAYOFINA2`/`DB_USER`/
+`DB_USER_PASSWORD`/`DB_HOST` from `server/.env`. Repo on server lives at
+`/home/ubuntu/payofina` (even though the GitHub repo itself is
+`payofina2`). Services: `nginx-main`, `uvi-payofina`,
+`celery-beat-payofina`, `celery-payofina` — all four already covered by the
+existing narrowed sudoers rule, no sudoers change needed. There's also a
+`Jenkinsfile_LOCAL_SERVER` file in the repo root — left untouched, out of
+scope (this hardening only covers the Contabo/production `Jenkinsfile`).
+
+**Prod/dev flag: confirmed real (Vite this time), now fixed.**
+`client/src/utils/globals.js` had `production: true` — a manually-flipped
+boolean read by `API.js` and `useSSECache.js` to pick the API origin.
+Fixed to `production: import.meta.env.PROD`, Vite's own automatic
+build-mode flag — same fix as azwgroup's `globals.ts`, since this is also a
+Vite app.
+
+- [x] `Jenkinsfile` updated to the bare-ssh pattern, argument `"payofina"`.
+- [x] `payofina) exec /opt/deploy_scripts/payofina-deploy.sh ;;` added to
+      `DevOps/deploy_scripts/dispatch.sh` (backup copy) — **user still needs
+      to add this line to the real server-side
+      `/opt/deploy_scripts/dispatch.sh`**.
+- [x] `DevOps/deploy_scripts/payofina-deploy.sh` written (backup copy, 644)
+      — **user still needs to create
+      `/opt/deploy_scripts/payofina-deploy.sh` on the server from this
+      content** (root-owned, `chmod 755`).
+- [x] Prod/dev flag fixed in code (`client/src/utils/globals.js`).
+- [ ] User applies the two server-side pieces by hand, triggers a manual
+      Jenkins run, confirms success.
+
+### biz-yangu — code side done, waiting on user's server-side steps + test
+
+Workspace: `/home/azwzach/github-mine/django-react/biz-yangu`. Same
+Django/Vite shape as the other apps (`BIZ_YANGU_ENVIRONMENT` env var picks
+`.prod`/`.dev` automatically, DB split into `BIZ_YANGU_DB_NAME`/`DB_USER`/
+`DB_USER_PASSWORD`/`DB_HOST` from `server/.env`, Google-Drive DB backup via
+`apps.core.utils_db_backup`, static-exported Vite frontend committed into
+`server/build/`). Services: `nginx-main` + `uvi-biz-yangu` only (no
+celery) — both already covered by the existing sudoers rule.
+
+**Prod/dev flag: confirmed real, and already caught in the wrong state.**
+`client/src/config/app.ts` had `export const IS_PRODUCTION = false;` —
+not just manually-flipped but **currently set to the dev value in
+committed code**, which would have silently broken the production build
+(relative API URLs with no Vite dev proxy to catch them) on the next
+deploy. Fixed to `import.meta.env.PROD`, same as azwgroup/payofina. This
+app also has the same `pwa.ts` scaffolding as biz-supa — updated its stale
+"manually-flipped flag" comment the same way, logic unchanged.
+
+- [x] `Jenkinsfile` updated to the bare-ssh pattern, argument `"biz-yangu"`.
+- [x] `biz-yangu) exec /opt/deploy_scripts/biz-yangu-deploy.sh ;;` added to
+      `DevOps/deploy_scripts/dispatch.sh` (backup copy) — **user still needs
+      to add this line to the real server-side
+      `/opt/deploy_scripts/dispatch.sh`**.
+- [x] `DevOps/deploy_scripts/biz-yangu-deploy.sh` written (backup copy,
+      644) — **user still needs to create
+      `/opt/deploy_scripts/biz-yangu-deploy.sh` on the server from this
+      content** (root-owned, `chmod 755`).
+- [x] Prod/dev flag fixed in code (`config/app.ts` + `pwa.ts` comment) —
+      **this one actually mattered**, not just a hygiene fix.
+- [ ] User applies the two server-side pieces by hand, triggers a manual
+      Jenkins run, confirms success.
 
 ## Ops Guardian Deploy Checklist page (done)
 
