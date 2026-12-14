@@ -6,7 +6,6 @@ import { useAuth } from "@/lib/hooks/use-auth";
 import { useTheme } from "@/contexts/ThemeContext";
 import { AzwLyricsBlogProvider, useAzwLyricsBlog } from "./AzwLyricsBlogContext";
 import { AzwLyricsChangeBlogDialog } from "./AzwLyricsChangeBlogDialog";
-import { AzwLyricsImportDialog } from "./AzwLyricsImportDialog";
 
 const GRADIENT = "linear-gradient(135deg, #3b82f6 0%, #6366f1 50%, #8b5cf6 100%)";
 
