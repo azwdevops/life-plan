@@ -56,6 +56,13 @@ from models.ops_guardian_project import OpsGuardianProject
 from models.ops_guardian_project_log import OpsGuardianProjectLog
 from models.ops_guardian_issue import OpsGuardianIssue, OpsGuardianIssueCategory, OpsGuardianIssueComment
 from models.ops_guardian_backup import OpsGuardianDatabaseBackup, OpsGuardianFileBackup, OpsGuardianFileBackupState
+from models.azw_lyrics import AzwLyricsBlog, AzwLyricsLabel, AzwLyricsLyrics, azw_lyrics_lyrics_labels
+from models.azw_lyrics_playlists import (
+    AzwLyricsPlaylist,
+    AzwLyricsVideo,
+    AzwLyricsVideoTimestamp,
+    azw_lyrics_playlist_videos,
+)
 
 __all__ = [
     "User",

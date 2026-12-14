@@ -34,6 +34,7 @@ from api.v1.endpoints import (
     system_monitor,
     ops_guardian_issues,
     ops_guardian_backup,
+    azw_lyrics,
 )
 
 api_router = APIRouter()
@@ -137,5 +138,10 @@ api_router.include_router(
     ops_guardian_backup.router,
     prefix="/ops-guardian/backups",
     tags=["ops-guardian-backups"],
+)
+api_router.include_router(
+    azw_lyrics.router,
+    prefix="/azw-lyrics",
+    tags=["azw-lyrics"],
 )
 
