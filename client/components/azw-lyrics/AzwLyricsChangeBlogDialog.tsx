@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAzwLyricsBlog } from "./AzwLyricsBlogContext";
-import { useCreateAzwLyricsBlog, useUpdateAzwLyricsBlog } from "@/lib/hooks/use-azw-lyrics";
+import { useCreateAzwLyricsBlog, useDeleteAzwLyricsBlog, useUpdateAzwLyricsBlog } from "@/lib/hooks/use-azw-lyrics";
 import type { AzwLyricsBlogApi } from "@/lib/api/azw-lyrics";
 
 function slugify(name: string): string {
@@ -13,11 +13,16 @@ export function AzwLyricsChangeBlogDialog({ isOpen, onClose }: { isOpen: boolean
   const { blogs, isLoading, setActiveBlogSlug } = useAzwLyricsBlog();
   const createBlog = useCreateAzwLyricsBlog();
   const updateBlog = useUpdateAzwLyricsBlog();
+  const deleteBlog = useDeleteAzwLyricsBlog();
 
   const [showAddBlog, setShowAddBlog] = useState(false);
   const [editingBlog, setEditingBlog] = useState<AzwLyricsBlogApi | null>(null);
   const [blogName, setBlogName] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [deletingBlog, setDeletingBlog] = useState<AzwLyricsBlogApi | null>(null);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const blogSlug = slugify(blogName);
   const showBlogForm = showAddBlog || Boolean(editingBlog);
@@ -29,18 +34,45 @@ export function AzwLyricsChangeBlogDialog({ isOpen, onClose }: { isOpen: boolean
     setError(null);
   };
 
+  const openDeleteConfirm = (blog: AzwLyricsBlogApi) => {
+    resetForm();
+    setDeletingBlog(blog);
+    setDeletePassword("");
+    setDeleteError(null);
+  };
+
+  const cancelDelete = () => {
+    setDeletingBlog(null);
+    setDeletePassword("");
+    setDeleteError(null);
+  };
+
+  const handleDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletingBlog || !deletePassword) return;
+    setDeleteError(null);
+    try {
+      await deleteBlog.mutateAsync({ blogId: deletingBlog.id, password: deletePassword });
+      cancelDelete();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete blog");
+    }
+  };
+
   const handleClose = () => {
     resetForm();
     onClose();
   };
 
   const openAddForm = () => {
+    cancelDelete();
     setEditingBlog(null);
     setShowAddBlog(true);
     setBlogName("");
   };
 
   const openEditForm = (blog: AzwLyricsBlogApi) => {
+    cancelDelete();
     setShowAddBlog(false);
     setEditingBlog(blog);
     setBlogName(blog.name);
@@ -121,6 +153,44 @@ export function AzwLyricsChangeBlogDialog({ isOpen, onClose }: { isOpen: boolean
 
           {error && <p className="mb-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
 
+          {deletingBlog && (
+            <form
+              onSubmit={handleDelete}
+              className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900/50 dark:bg-red-900/10"
+            >
+              <p className="mb-2 text-sm font-medium text-red-800 dark:text-red-300">
+                Delete &ldquo;{deletingBlog.name}&rdquo;? This permanently removes all of its labels, lyrics,
+                playlists, and videos. Enter your password to confirm.
+              </p>
+              <input
+                type="password"
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                placeholder="Password"
+                autoFocus
+                className="mb-3 w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+              />
+              {deleteError && <p className="mb-3 text-sm text-red-600 dark:text-red-400">{deleteError}</p>}
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={!deletePassword || deleteBlog.isPending}
+                  className="rounded-md bg-red-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {deleteBlog.isPending ? "Deleting…" : "Delete blog"}
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelDelete}
+                  disabled={deleteBlog.isPending}
+                  className="rounded-md border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700">
             {isLoading ? (
               <p className="p-4 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</p>
@@ -139,6 +209,14 @@ export function AzwLyricsChangeBlogDialog({ isOpen, onClose }: { isOpen: boolean
                         className="rounded-md border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
                       >
                         Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDeleteConfirm(blog)}
+                        disabled={showBlogForm}
+                        className="rounded-md border border-red-300 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-900/20"
+                      >
+                        Delete
                       </button>
                       <button
                         type="button"

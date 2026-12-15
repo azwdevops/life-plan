@@ -28,13 +28,44 @@ export interface AzwLyricsActiveBlogApi {
   labels: AzwLyricsLabelApi[];
 }
 
-export interface AzwLyricsImportResult {
-  blogs: number;
-  labels: number;
-  lyrics: number;
-  videos: number;
-  playlists: number;
-  video_timestamps: number;
+export interface AzwLyricsLyricsApi {
+  id: number;
+  title: string;
+  verses: string;
+  chorus: string;
+  has_chorus: boolean;
+  labels: AzwLyricsLabelApi[];
+  blog_id: number;
+  beat_number: string | null;
+  is_published: boolean;
+  suno_lyrics: string | null;
+  suno_styles: string | null;
+}
+
+export interface AzwLyricsLyricsInput {
+  title: string;
+  verses: string;
+  chorus: string;
+  has_chorus: boolean;
+  blog_id: number;
+  label_ids: number[];
+  beat_number?: string | null;
+  is_published: boolean;
+  suno_lyrics?: string | null;
+  suno_styles?: string | null;
+}
+
+export interface AzwLyricsLyricsTitleApi {
+  id: number;
+  title: string;
+  is_published: boolean;
+  verses: string;
+  chorus: string;
+}
+
+export interface AzwLyricsLyricsIdTitleApi {
+  id: number;
+  title: string;
 }
 
 function authJsonHeaders(token: string): HeadersInit {
@@ -96,6 +127,15 @@ export async function updateAzwLyricsBlog(
     body: JSON.stringify(data),
   });
   return parseOrThrow(response, "Failed to update blog");
+}
+
+export async function deleteAzwLyricsBlog(token: string, blogId: number, password: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/blogs/${blogId}`, {
+    method: "DELETE",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify({ password }),
+  });
+  return parseOrThrow(response, "Failed to delete blog");
 }
 
 export async function fetchAzwLyricsActiveBlog(token: string, blogSlug: string): Promise<AzwLyricsActiveBlogApi> {
@@ -160,13 +200,281 @@ export async function resetAzwLyricsLabel(
   return parseOrThrow(response, "Failed to reset label");
 }
 
-// --- Import (one-time migration from the standalone AZW Lyrics app) ---
+// --- Lyrics ---
 
-export async function importAzwLyricsData(token: string, exportPayload: unknown): Promise<AzwLyricsImportResult> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/import`, {
+export async function fetchAzwLyricsLabelLyrics(token: string, labelId: number): Promise<AzwLyricsLyricsApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/labels/${labelId}/lyrics`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load lyrics");
+}
+
+export async function fetchAzwLyrics(token: string, lyricsId: number): Promise<AzwLyricsLyricsApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics/${lyricsId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load lyrics");
+}
+
+export async function createAzwLyrics(token: string, data: AzwLyricsLyricsInput): Promise<AzwLyricsLyricsApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics`, {
     method: "POST",
     headers: authJsonHeaders(token),
-    body: JSON.stringify(exportPayload),
+    body: JSON.stringify(data),
   });
-  return parseOrThrow(response, "Failed to import data");
+  return parseOrThrow(response, "Failed to add lyrics");
+}
+
+export async function scrapeAzwLyrics(
+  token: string,
+  data: { url: string; blog_id: number }
+): Promise<AzwLyricsLyricsApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics/scrape`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to scrape lyrics");
+}
+
+export async function updateAzwLyrics(
+  token: string,
+  lyricsId: number,
+  data: AzwLyricsLyricsInput
+): Promise<AzwLyricsLyricsApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics/${lyricsId}`, {
+    method: "PUT",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to update lyrics");
+}
+
+export async function fetchAzwLyricsLabelLyricsTitles(
+  token: string,
+  labelId: number
+): Promise<AzwLyricsLyricsIdTitleApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/labels/${labelId}/lyrics-titles`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load songs");
+}
+
+export async function fetchAzwLyricsDrafts(token: string, blogId: number): Promise<AzwLyricsLyricsApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/blogs/${blogId}/drafts`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load drafts");
+}
+
+export async function fetchAzwLyricsRecordings(token: string, blogId: number): Promise<AzwLyricsLyricsApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/blogs/${blogId}/recordings`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load recordings");
+}
+
+export async function fetchAzwLyricsLyricsTitles(token: string, blogId: number): Promise<AzwLyricsLyricsTitleApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/blogs/${blogId}/lyrics-titles`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load lyrics");
+}
+
+export async function searchAzwLyrics(token: string, blogId: number, q: string): Promise<AzwLyricsLyricsApi[]> {
+  const params = new URLSearchParams({ blog_id: String(blogId), q });
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics/search?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to search lyrics");
+}
+
+export async function bulkUpdateAzwLyricsPublishStatus(
+  token: string,
+  data: { lyrics_ids: number[]; is_published: boolean }
+): Promise<{ message: string; updated_count: number }> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics/bulk-publish-status`, {
+    method: "PUT",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to update lyrics");
+}
+
+export async function bulkAddAzwLyricsLabel(
+  token: string,
+  data: { lyrics_ids: number[]; label_id: number; beat_number?: string | null }
+): Promise<{ message: string; added_count: number }> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/lyrics/bulk-add-label`, {
+    method: "PUT",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to add label");
+}
+
+// --- Playlists & Videos ---
+
+export interface AzwLyricsPlaylistApi {
+  id: number;
+  name: string;
+  description: string | null;
+  blog_id: number;
+  videos_count: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AzwLyricsVideoApi {
+  id: number;
+  title: string;
+  youtube_url: string;
+  youtube_id: string | null;
+  thumbnail_url: string | null;
+  description: string | null;
+  blog_id: number;
+  playlists: { id: number; name: string }[];
+  created_at: string | null;
+}
+
+export interface AzwLyricsVideoTimestampApi {
+  id: number;
+  name: string;
+  seconds_list: number[];
+}
+
+export async function fetchAzwLyricsPlaylists(token: string, blogId: number): Promise<AzwLyricsPlaylistApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/playlists?blog_id=${blogId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load playlists");
+}
+
+export async function createAzwLyricsPlaylist(
+  token: string,
+  data: { name: string; description?: string | null; blog_id: number }
+): Promise<AzwLyricsPlaylistApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/playlists`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to create playlist");
+}
+
+export async function updateAzwLyricsPlaylist(
+  token: string,
+  playlistId: number,
+  data: { name?: string; description?: string | null }
+): Promise<AzwLyricsPlaylistApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/playlists/${playlistId}`, {
+    method: "PUT",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to update playlist");
+}
+
+export async function deleteAzwLyricsPlaylist(token: string, playlistId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/playlists/${playlistId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to delete playlist");
+}
+
+export async function fetchAzwLyricsPlaylistVideos(token: string, playlistId: number): Promise<AzwLyricsVideoApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/playlists/${playlistId}/videos`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load playlist videos");
+}
+
+export async function fetchAzwLyricsVideos(token: string, blogId: number): Promise<AzwLyricsVideoApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/videos?blog_id=${blogId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load videos");
+}
+
+export async function createAzwLyricsVideo(
+  token: string,
+  data: { title: string; youtube_url: string; description?: string | null; blog_id: number; playlist_ids: number[] }
+): Promise<AzwLyricsVideoApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/videos`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to add video");
+}
+
+export async function updateAzwLyricsVideo(
+  token: string,
+  videoId: number,
+  data: { title?: string; description?: string | null; playlist_ids?: number[] }
+): Promise<AzwLyricsVideoApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/videos/${videoId}`, {
+    method: "PUT",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to update video");
+}
+
+export async function deleteAzwLyricsVideo(token: string, videoId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/videos/${videoId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to delete video");
+}
+
+export async function fetchAzwLyricsVideoTimestamps(
+  token: string,
+  videoId: number,
+  blogId: number
+): Promise<AzwLyricsVideoTimestampApi[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/azw-lyrics/videos/${videoId}/timestamps?blog_id=${blogId}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return parseOrThrow(response, "Failed to load timestamps");
+}
+
+export async function createAzwLyricsVideoTimestamp(
+  token: string,
+  data: { video_id: number; blog_id: number; name: string; seconds_list: number[] }
+): Promise<AzwLyricsVideoTimestampApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/video-timestamps`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to create timestamp");
+}
+
+export async function updateAzwLyricsVideoTimestamp(
+  token: string,
+  timestampId: number,
+  data: { blog_id: number; name?: string; seconds_list?: number[] }
+): Promise<AzwLyricsVideoTimestampApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/video-timestamps/${timestampId}`, {
+    method: "PUT",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify(data),
+  });
+  return parseOrThrow(response, "Failed to update timestamp");
+}
+
+export async function deleteAzwLyricsVideoTimestamp(
+  token: string,
+  timestampId: number,
+  blogId: number
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/azw-lyrics/video-timestamps/${timestampId}?blog_id=${blogId}`,
+    { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
+  );
+  return parseOrThrow(response, "Failed to delete timestamp");
 }

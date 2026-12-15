@@ -1,23 +1,37 @@
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from api.v1.endpoints.auth import get_current_user
 from core.database import get_db
 from core.security import verify_password
+from core.utils_azw_lyrics_scraper import extract_lyrics_title_and_labels
 from models.azw_lyrics import AzwLyricsBlog, AzwLyricsLabel, AzwLyricsLyrics, azw_lyrics_lyrics_labels
-from models.azw_lyrics_playlists import AzwLyricsPlaylist, AzwLyricsVideo, AzwLyricsVideoTimestamp
+from models.azw_lyrics_playlists import (
+    AzwLyricsPlaylist,
+    AzwLyricsVideo,
+    AzwLyricsVideoTimestamp,
+    azw_lyrics_playlist_videos,
+)
 from models.user import User
 from schemas.azw_lyrics import (
     AzwLyricsActiveBlogOut,
     AzwLyricsBlogCreate,
+    AzwLyricsBlogDeleteRequest,
     AzwLyricsBlogOut,
-    AzwLyricsImportPayload,
-    AzwLyricsImportResult,
+    AzwLyricsBulkAddLabelRequest,
+    AzwLyricsBulkPublishRequest,
     AzwLyricsLabelCreate,
     AzwLyricsLabelOut,
     AzwLyricsLabelResetRequest,
     AzwLyricsLabelUpdate,
+    AzwLyricsLyricsCreate,
+    AzwLyricsLyricsIdTitleOut,
+    AzwLyricsLyricsOut,
+    AzwLyricsLyricsTitleOut,
+    AzwLyricsLyricsUpdate,
+    AzwLyricsScrapeRequest,
 )
 
 router = APIRouter()
@@ -67,6 +81,62 @@ def update_blog(
     db.commit()
     db.refresh(blog)
     return blog
+
+
+@router.delete("/blogs/{blog_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_blog(
+    blog_id: int,
+    payload: AzwLyricsBlogDeleteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(payload.password, current_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Incorrect password")
+
+    blog = db.query(AzwLyricsBlog).filter(AzwLyricsBlog.id == blog_id).first()
+    if not blog:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
+
+    try:
+        label_ids = [row.id for row in db.query(AzwLyricsLabel.id).filter(AzwLyricsLabel.blog_id == blog_id).all()]
+        lyrics_ids = [row.id for row in db.query(AzwLyricsLyrics.id).filter(AzwLyricsLyrics.blog_id == blog_id).all()]
+        video_ids = [row.id for row in db.query(AzwLyricsVideo.id).filter(AzwLyricsVideo.blog_id == blog_id).all()]
+        playlist_ids = [
+            row.id for row in db.query(AzwLyricsPlaylist.id).filter(AzwLyricsPlaylist.blog_id == blog_id).all()
+        ]
+
+        if lyrics_ids or label_ids:
+            db.execute(
+                azw_lyrics_lyrics_labels.delete().where(
+                    or_(
+                        azw_lyrics_lyrics_labels.c.lyrics_id.in_(lyrics_ids),
+                        azw_lyrics_lyrics_labels.c.label_id.in_(label_ids),
+                    )
+                )
+            )
+        if playlist_ids or video_ids:
+            db.execute(
+                azw_lyrics_playlist_videos.delete().where(
+                    or_(
+                        azw_lyrics_playlist_videos.c.playlist_id.in_(playlist_ids),
+                        azw_lyrics_playlist_videos.c.video_id.in_(video_ids),
+                    )
+                )
+            )
+        if video_ids:
+            db.query(AzwLyricsVideoTimestamp).filter(AzwLyricsVideoTimestamp.video_id.in_(video_ids)).delete(
+                synchronize_session=False
+            )
+
+        db.query(AzwLyricsLyrics).filter(AzwLyricsLyrics.blog_id == blog_id).delete(synchronize_session=False)
+        db.query(AzwLyricsVideo).filter(AzwLyricsVideo.blog_id == blog_id).delete(synchronize_session=False)
+        db.query(AzwLyricsPlaylist).filter(AzwLyricsPlaylist.blog_id == blog_id).delete(synchronize_session=False)
+        db.query(AzwLyricsLabel).filter(AzwLyricsLabel.blog_id == blog_id).delete(synchronize_session=False)
+        db.delete(blog)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.get("/blogs/{blog_slug}/active", response_model=AzwLyricsActiveBlogOut)
@@ -193,100 +263,281 @@ def reset_label(
     }
 
 
-@router.post("/import", response_model=AzwLyricsImportResult)
-def import_azw_lyrics_data(
-    payload: AzwLyricsImportPayload,
+@router.get("/labels/{label_id}/lyrics", response_model=list[AzwLyricsLyricsOut])
+def get_label_lyrics(label_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    label = db.query(AzwLyricsLabel).filter(AzwLyricsLabel.id == label_id).first()
+    if not label:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Label not found")
+
+    return (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.labels.any(AzwLyricsLabel.id == label_id))
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .order_by(AzwLyricsLyrics.title)
+        .all()
+    )
+
+
+@router.get("/labels/{label_id}/lyrics-titles", response_model=list[AzwLyricsLyricsIdTitleOut])
+def get_label_lyrics_titles(
+    label_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    label = db.query(AzwLyricsLabel).filter(AzwLyricsLabel.id == label_id).first()
+    if not label:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Label not found")
+
+    return (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.labels.any(AzwLyricsLabel.id == label_id))
+        .order_by(AzwLyricsLyrics.title)
+        .all()
+    )
+
+
+@router.get("/blogs/{blog_id}/drafts", response_model=list[AzwLyricsLyricsOut])
+def get_blog_drafts(blog_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.blog_id == blog_id, AzwLyricsLyrics.is_published.is_(False))
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .order_by(AzwLyricsLyrics.title)
+        .all()
+    )
+
+
+@router.get("/blogs/{blog_id}/recordings", response_model=list[AzwLyricsLyricsOut])
+def get_blog_recordings(blog_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return (
+        db.query(AzwLyricsLyrics)
+        .filter(
+            AzwLyricsLyrics.blog_id == blog_id,
+            AzwLyricsLyrics.labels.any(func.lower(AzwLyricsLabel.name) == "suno"),
+        )
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .order_by(AzwLyricsLyrics.title)
+        .all()
+    )
+
+
+@router.get("/blogs/{blog_id}/lyrics-titles", response_model=list[AzwLyricsLyricsTitleOut])
+def get_blog_lyrics_titles(blog_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return db.query(AzwLyricsLyrics).filter(AzwLyricsLyrics.blog_id == blog_id).order_by(AzwLyricsLyrics.title).all()
+
+
+@router.get("/lyrics/search", response_model=list[AzwLyricsLyricsOut])
+def search_lyrics(
+    blog_id: int = Query(...),
+    q: str = Query(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if payload.exported_by_email.strip().lower() != current_user.email.strip().lower():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This export was created by a different account than the one you're logged in as.",
+    search_term = q.strip()
+    if not search_term:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Search term is required")
+
+    pattern = f"%{search_term}%"
+    return (
+        db.query(AzwLyricsLyrics)
+        .filter(
+            AzwLyricsLyrics.blog_id == blog_id,
+            or_(
+                AzwLyricsLyrics.title.ilike(pattern),
+                AzwLyricsLyrics.verses.ilike(pattern),
+                AzwLyricsLyrics.chorus.ilike(pattern),
+            ),
         )
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .order_by(AzwLyricsLyrics.title)
+        .all()
+    )
+
+
+@router.put("/lyrics/bulk-publish-status")
+def bulk_update_lyrics_publish_status(
+    payload: AzwLyricsBulkPublishRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    updated = (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.id.in_(payload.lyrics_ids))
+        .update({AzwLyricsLyrics.is_published: payload.is_published}, synchronize_session=False)
+    )
+    db.commit()
+    return {"message": "Lyrics publish status updated successfully", "updated_count": updated}
+
+
+@router.put("/lyrics/bulk-add-label")
+def bulk_add_label_to_lyrics(
+    payload: AzwLyricsBulkAddLabelRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    label = db.query(AzwLyricsLabel).filter(AzwLyricsLabel.id == payload.label_id).first()
+    if not label:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Label not found")
+
+    target_lyrics = (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.id.in_(payload.lyrics_ids), AzwLyricsLyrics.blog_id == label.blog_id)
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .all()
+    )
+    if not target_lyrics:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No matching lyrics found for this label's blog")
 
     try:
-        blog_id_map: dict[int, int] = {}
-        for blog_data in payload.blogs:
-            blog = AzwLyricsBlog(name=blog_data.name, slug=blog_data.slug)
-            db.add(blog)
-            db.flush()
-            blog_id_map[blog_data.id] = blog.id
-
-        label_id_map: dict[int, int] = {}
-        for label_data in payload.labels:
-            label = AzwLyricsLabel(
-                name=label_data.name,
-                slug=label_data.slug,
-                blog_id=blog_id_map[label_data.blog_id],
-            )
-            db.add(label)
-            db.flush()
-            label_id_map[label_data.id] = label.id
-
-        for lyrics_data in payload.lyrics:
-            lyrics = AzwLyricsLyrics(
-                title=lyrics_data.title,
-                verses=lyrics_data.verses,
-                has_chorus=lyrics_data.has_chorus,
-                chorus=lyrics_data.chorus,
-                beat_number=lyrics_data.beat_number,
-                is_published=lyrics_data.is_published,
-                suno_lyrics=lyrics_data.suno_lyrics,
-                suno_styles=lyrics_data.suno_styles,
-                blog_id=blog_id_map[lyrics_data.blog_id],
-            )
-            if lyrics_data.label_ids:
-                lyrics.labels = [
-                    db.get(AzwLyricsLabel, label_id_map[old_label_id]) for old_label_id in lyrics_data.label_ids
-                ]
-            db.add(lyrics)
-
-        video_id_map: dict[int, int] = {}
-        for video_data in payload.videos:
-            video = AzwLyricsVideo(
-                title=video_data.title,
-                youtube_url=video_data.youtube_url,
-                youtube_id=video_data.youtube_id,
-                thumbnail_url=video_data.thumbnail_url,
-                description=video_data.description,
-                blog_id=blog_id_map[video_data.blog_id],
-            )
-            db.add(video)
-            db.flush()
-            video_id_map[video_data.id] = video.id
-
-        for playlist_data in payload.playlists:
-            playlist = AzwLyricsPlaylist(
-                name=playlist_data.name,
-                description=playlist_data.description,
-                blog_id=blog_id_map[playlist_data.blog_id],
-            )
-            if playlist_data.video_ids:
-                playlist.videos = [
-                    db.get(AzwLyricsVideo, video_id_map[old_video_id]) for old_video_id in playlist_data.video_ids
-                ]
-            db.add(playlist)
-
-        for timestamp_data in payload.video_timestamps:
-            timestamp = AzwLyricsVideoTimestamp(
-                video_id=video_id_map[timestamp_data.video_id],
-                name=timestamp_data.name,
-                seconds=timestamp_data.seconds,
-                seconds_cues=timestamp_data.seconds_cues,
-            )
-            db.add(timestamp)
-
+        added_count = 0
+        already_count = 0
+        for lyrics in target_lyrics:
+            if any(existing.id == label.id for existing in lyrics.labels):
+                already_count += 1
+                continue
+            lyrics.labels.append(label)
+            added_count += 1
+            if payload.beat_number:
+                lyrics.beat_number = payload.beat_number
         db.commit()
     except Exception:
         db.rollback()
         raise
 
-    return AzwLyricsImportResult(
-        blogs=len(payload.blogs),
-        labels=len(payload.labels),
-        lyrics=len(payload.lyrics),
-        videos=len(payload.videos),
-        playlists=len(payload.playlists),
-        video_timestamps=len(payload.video_timestamps),
+    message = f"Label \"{label.name}\" added to {added_count} {'song' if added_count == 1 else 'songs'}"
+    if already_count:
+        message += f" ({already_count} already had it)"
+    return {"message": message, "added_count": added_count}
+
+
+@router.get("/lyrics/{lyrics_id}", response_model=AzwLyricsLyricsOut)
+def get_lyrics(lyrics_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    lyrics = (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.id == lyrics_id)
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .first()
     )
+    if not lyrics:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
+    return lyrics
+
+
+@router.post("/lyrics", response_model=AzwLyricsLyricsOut, status_code=status.HTTP_201_CREATED)
+def create_lyrics(
+    payload: AzwLyricsLyricsCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    blog = db.query(AzwLyricsBlog).filter(AzwLyricsBlog.id == payload.blog_id).first()
+    if not blog:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
+
+    labels = db.query(AzwLyricsLabel).filter(AzwLyricsLabel.id.in_(payload.label_ids)).all()
+
+    lyrics = AzwLyricsLyrics(
+        title=payload.title,
+        verses=payload.verses,
+        has_chorus=payload.has_chorus,
+        chorus=payload.chorus if payload.has_chorus else "",
+        beat_number=payload.beat_number,
+        blog_id=payload.blog_id,
+        labels=labels,
+        is_published=payload.is_published,
+        suno_lyrics=payload.suno_lyrics,
+        suno_styles=payload.suno_styles,
+    )
+    db.add(lyrics)
+    db.commit()
+    db.refresh(lyrics)
+    return lyrics
+
+
+@router.post("/lyrics/scrape", response_model=AzwLyricsLyricsOut, status_code=status.HTTP_201_CREATED)
+def scrape_lyrics(
+    payload: AzwLyricsScrapeRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    blog = db.query(AzwLyricsBlog).filter(AzwLyricsBlog.id == payload.blog_id).first()
+    if not blog:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
+
+    try:
+        scraped = extract_lyrics_title_and_labels(payload.url)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to fetch URL: {exc}")
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error processing content: {exc}")
+
+    if not scraped["lyrics"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No lyrics content found on the page")
+
+    try:
+        labels_to_add = []
+        for label_name in scraped["labels"]:
+            label_name = label_name.strip()
+            if not label_name:
+                continue
+            existing_label = (
+                db.query(AzwLyricsLabel)
+                .filter(AzwLyricsLabel.name == label_name, AzwLyricsLabel.blog_id == payload.blog_id)
+                .first()
+            )
+            if existing_label:
+                labels_to_add.append(existing_label)
+            else:
+                new_label = AzwLyricsLabel(name=label_name, slug=_slugify(label_name), blog_id=payload.blog_id)
+                db.add(new_label)
+                db.flush()
+                labels_to_add.append(new_label)
+
+        lyrics = AzwLyricsLyrics(
+            title=scraped["title"],
+            verses=scraped["lyrics"],
+            has_chorus=True,
+            chorus="",
+            beat_number=None,
+            blog_id=payload.blog_id,
+            labels=labels_to_add,
+            is_published=False,
+        )
+        db.add(lyrics)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(lyrics)
+    return lyrics
+
+
+@router.put("/lyrics/{lyrics_id}", response_model=AzwLyricsLyricsOut)
+def update_lyrics(
+    lyrics_id: int,
+    payload: AzwLyricsLyricsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    lyrics = (
+        db.query(AzwLyricsLyrics)
+        .filter(AzwLyricsLyrics.id == lyrics_id)
+        .options(selectinload(AzwLyricsLyrics.labels))
+        .first()
+    )
+    if not lyrics:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
+
+    blog = db.query(AzwLyricsBlog).filter(AzwLyricsBlog.id == payload.blog_id).first()
+    if not blog:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Blog not found")
+
+    labels = db.query(AzwLyricsLabel).filter(AzwLyricsLabel.id.in_(payload.label_ids)).all()
+
+    lyrics.title = payload.title
+    lyrics.verses = payload.verses
+    lyrics.has_chorus = payload.has_chorus
+    lyrics.chorus = payload.chorus if payload.has_chorus else ""
+    lyrics.beat_number = payload.beat_number
+    lyrics.blog_id = payload.blog_id
+    lyrics.labels = labels
+    lyrics.is_published = payload.is_published
+    lyrics.suno_lyrics = payload.suno_lyrics
+    lyrics.suno_styles = payload.suno_styles
+    db.commit()
+    db.refresh(lyrics)
+    return lyrics

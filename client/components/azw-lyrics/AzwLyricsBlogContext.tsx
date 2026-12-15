@@ -22,12 +22,21 @@ export function AzwLyricsBlogProvider({ children }: { children: ReactNode }) {
   const [activeBlogSlug, setActiveBlogSlugState] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!blogs || blogs.length === 0) return;
+    if (!blogs || blogs.length === 0) {
+      if (activeBlogSlug !== null) {
+        setActiveBlogSlugState(null);
+        localStorage.removeItem(ACTIVE_BLOG_SLUG_STORAGE_KEY);
+      }
+      return;
+    }
+
     const stored = localStorage.getItem(ACTIVE_BLOG_SLUG_STORAGE_KEY);
     if (stored && blogs.some((blog) => blog.slug === stored)) {
       setActiveBlogSlug(stored);
-    } else if (activeBlogSlug === null) {
-      setActiveBlogSlugState(blogs[0].slug);
+    } else if (activeBlogSlug === null || !blogs.some((blog) => blog.slug === activeBlogSlug)) {
+      // Either no active blog yet, or the previously active one no longer
+      // exists (e.g. it was just deleted) - fall back to the first blog.
+      setActiveBlogSlug(blogs[0].slug);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blogs]);

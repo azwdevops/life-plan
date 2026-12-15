@@ -81,7 +81,6 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
       ? [
           { icon: "🌱", label: "Personal Growth", href: null, type: "expandable" as const, subMenuKey: "personalGrowth", matchPrefixes: ["/personal-growth", "/exercise", "/game/self-discovery", "/productivity", "/developer-growth", "/game/revision"] },
           { icon: "🎵", label: "Music Business", href: null, type: "expandable" as const, subMenuKey: "musicBusiness", matchPrefixes: ["/music-business"] },
-          { icon: "🎤", label: "AZW Lyrics", href: "/azw-lyrics", type: "link" as const },
         ]
       : []),
     ...(isAdmin

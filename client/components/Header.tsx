@@ -172,6 +172,18 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
   const [linkedInDrawerOpen, setLinkedInDrawerOpen] = useState(false);
   const [bookIdeasDrawerOpen, setBookIdeasDrawerOpen] = useState(false);
   const [postExpenseDrawerOpen, setPostExpenseDrawerOpen] = useState(false);
+  const [isAppSwitcherOpen, setIsAppSwitcherOpen] = useState(false);
+  const appSwitcherRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (appSwitcherRef.current && !appSwitcherRef.current.contains(event.target as Node)) {
+        setIsAppSwitcherOpen(false);
+      }
+    };
+    if (isAppSwitcherOpen) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isAppSwitcherOpen]);
   // "Install App", "View channels", "View LinkedIn pages", "View Book Ideas"
   // and "Post Expense" live in the same global "more actions" menu rather
   // than a fixed sidebar footer button - they're always-available utility
@@ -219,14 +231,51 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
               </svg>
             </button>
           )}
-          <button
-            onClick={() => router.push("/")}
-            className="shrink-0 text-xl font-bold transition-colors hover:opacity-80"
-          >
-            <span className="bg-gradient-to-r from-blue-600 via-green-600 to-purple-600 bg-clip-text text-transparent">
-              Life Plan
-            </span>
-          </button>
+          <div className="relative shrink-0" ref={appSwitcherRef}>
+            <button
+              type="button"
+              onClick={() => setIsAppSwitcherOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={isAppSwitcherOpen}
+              className="flex items-center gap-1 text-xl font-bold transition-colors hover:opacity-80"
+            >
+              <span className="bg-gradient-to-r from-blue-600 via-green-600 to-purple-600 bg-clip-text text-transparent">
+                Life Plan
+              </span>
+              <svg className="h-4 w-4 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {isAppSwitcherOpen && (
+              <div className="absolute left-0 z-50 mt-2 w-44 rounded-md border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                <button
+                  type="button"
+                  onClick={() => setIsAppSwitcherOpen(false)}
+                  className="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-blue-600 dark:text-blue-400"
+                >
+                  Life Plan
+                  <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+                    <path
+                      fillRule="evenodd"
+                      d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.42 0l-3.5-3.5a1 1 0 111.42-1.42L8.5 12.085l6.79-6.79a1 1 0 011.414 0z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAppSwitcherOpen(false);
+                    router.push("/azw-lyrics");
+                  }}
+                  className="block w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                >
+                  AZW Lyrics
+                </button>
+              </div>
+            )}
+          </div>
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-x-auto overflow-y-visible px-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className="flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 md:gap-x-5">
