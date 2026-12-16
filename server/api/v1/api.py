@@ -36,6 +36,7 @@ from api.v1.endpoints import (
     ops_guardian_backup,
     azw_lyrics,
     azw_lyrics_playlists,
+    leetcode,
 )
 
 api_router = APIRouter()
@@ -149,5 +150,10 @@ api_router.include_router(
     azw_lyrics_playlists.router,
     prefix="/azw-lyrics",
     tags=["azw-lyrics-playlists"],
+)
+api_router.include_router(
+    leetcode.router,
+    prefix="/leetcode",
+    tags=["leetcode"],
 )
 

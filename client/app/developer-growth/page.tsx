@@ -7,12 +7,15 @@ import { Sidebar } from "@/components/Sidebar";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { useSidebar } from "@/contexts/SidebarContext";
 import RevisionListPage from "@/app/game/revision/page";
+import { LeetCodeTrackerContent } from "@/components/developer-growth/LeetCodeTrackerContent";
+import { ResumesListContent } from "@/components/resume-builder/ResumesListContent";
 
-type DeveloperGrowthTab = "revision" | "resume";
+type DeveloperGrowthTab = "revision" | "resume" | "leetcode";
 
 const TAB_CONFIG: Array<{ id: DeveloperGrowthTab; label: string }> = [
   { id: "revision", label: "Developer Revision" },
   { id: "resume", label: "Resume & Cover Letter" },
+  { id: "leetcode", label: "LeetCode" },
 ];
 
 function DeveloperGrowthContent() {
@@ -42,12 +45,6 @@ function DeveloperGrowthContent() {
     }
   }, [isAuthenticated, isLoading, isAdmin, router]);
 
-  useEffect(() => {
-    if (searchParams.get("tab") === "resume") {
-      router.replace("/developer-growth/resumes");
-    }
-  }, [searchParams, router]);
-
   if (!isAuthenticated && !isLoading) return null;
   if (isAuthenticated && !isLoading && !isAdmin) return null;
 
@@ -74,11 +71,7 @@ function DeveloperGrowthContent() {
               value={activeTab}
               onChange={(e) => {
                 const next = e.target.value as DeveloperGrowthTab;
-                if (next === "resume") {
-                  router.push("/developer-growth/resumes");
-                } else {
-                  router.replace(`/developer-growth?tab=${next}`);
-                }
+                router.replace(`/developer-growth?tab=${next}`);
               }}
               className="w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 shadow-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
             >
@@ -96,13 +89,7 @@ function DeveloperGrowthContent() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => {
-                    if (tab.id === "resume") {
-                      router.push("/developer-growth/resumes");
-                    } else {
-                      router.replace(`/developer-growth?tab=${tab.id}`);
-                    }
-                  }}
+                  onClick={() => router.replace(`/developer-growth?tab=${tab.id}`)}
                   className={`flex-1 px-3 py-1.5 text-sm font-medium transition-colors ${
                     selected
                       ? "bg-blue-600 text-white dark:bg-blue-500"
@@ -116,6 +103,8 @@ function DeveloperGrowthContent() {
           </div>
         </div>
         {activeTab === "revision" && <RevisionListPage />}
+        {activeTab === "resume" && <ResumesListContent embedded />}
+        {activeTab === "leetcode" && <LeetCodeTrackerContent />}
       </main>
     </div>
   );

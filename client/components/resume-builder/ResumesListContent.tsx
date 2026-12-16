@@ -35,7 +35,7 @@ function closeDetailsMenu(el: EventTarget | null) {
   }
 }
 
-export function ResumesListContent() {
+export function ResumesListContent({ embedded = false }: { embedded?: boolean } = {}) {
   const router = useRouter();
   const { token, user } = useAuth();
   const isAdmin = user?.groups?.includes("admin") ?? false;
@@ -137,7 +137,7 @@ export function ResumesListContent() {
   );
 
   return (
-    <div className="container mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-8">
+    <div className="container mx-auto px-4 pb-8 pt-3 md:px-6 md:pb-12 md:pt-4">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs text-zinc-600 dark:text-zinc-400">
@@ -153,35 +153,22 @@ export function ResumesListContent() {
       </div>
 
       {documents.length === 0 ? (
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">No resumes yet.</p>
+        <div className="rounded-lg border border-zinc-200 bg-white p-6 text-center dark:border-zinc-800 dark:bg-zinc-900">
+          <p className="text-zinc-600 dark:text-zinc-400">No resumes yet.</p>
+        </div>
       ) : (
-        <ul
-          className="flex flex-wrap gap-x-10 gap-y-8"
-          role="list"
-        >
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {documents.map((d) => {
             const title = resumeListDisplayName(d);
             const sub = resumeListSecondaryLine(d);
             const editHref = `/developer-growth/resumes/${d.id}/edit`;
             return (
-              <li key={d.id} className="w-[min(100%,20rem)] shrink-0">
-                <div className="flex items-stretch gap-2 rounded-lg border border-zinc-200 bg-white py-1 pl-3 pr-1 dark:border-zinc-800 dark:bg-zinc-900">
-                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-0 py-0">
-                    <span className="truncate text-sm font-medium leading-[1.2] text-zinc-900 dark:text-zinc-100">
-                      {title}
-                    </span>
-                    {sub ? (
-                      <span className="line-clamp-1 text-xs leading-[1.2] text-zinc-500 dark:text-zinc-400">
-                        {sub}
-                      </span>
-                    ) : null}
-                    <span className="mt-px flex flex-wrap gap-x-3 gap-y-0 text-[11px] leading-[1.15] text-zinc-400 dark:text-zinc-500">
-                      <span>Created {formatListDate(d.createdAt)}</span>
-                      <span>Updated {formatListDate(d.updatedAt)}</span>
-                    </span>
-                  </div>
-
-                  <details className="relative shrink-0 self-center" data-resume-row-menu>
+              <div
+                key={d.id}
+                className="relative flex min-h-[160px] flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900"
+              >
+                <div className="absolute right-2 top-2">
+                  <details className="relative shrink-0" data-resume-row-menu>
                     <summary
                       className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 [&::-webkit-details-marker]:hidden"
                       aria-label={`Actions for ${title}`}
@@ -224,20 +211,38 @@ export function ResumesListContent() {
                     </div>
                   </details>
                 </div>
-              </li>
+
+                <div className="min-w-0 flex-1 pr-8">
+                  <Link href={editHref} className="block min-w-0">
+                    <h3 className="truncate text-lg font-semibold text-zinc-900 hover:underline dark:text-zinc-100">
+                      {title}
+                    </h3>
+                  </Link>
+                  {sub ? (
+                    <p className="mt-1 line-clamp-2 text-sm text-zinc-600 dark:text-zinc-400">{sub}</p>
+                  ) : null}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-x-3 gap-y-0 text-xs text-zinc-500 dark:text-zinc-400">
+                  <span>Created {formatListDate(d.createdAt)}</span>
+                  <span>Updated {formatListDate(d.updatedAt)}</span>
+                </div>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
 
-      <p className="mt-6 text-sm">
-        <Link
-          href="/developer-growth"
-          className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-        >
-          ← Back to Developer Growth
-        </Link>
-      </p>
+      {!embedded && (
+        <p className="mt-6 text-sm">
+          <Link
+            href="/developer-growth"
+            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+          >
+            ← Back to Developer Growth
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
