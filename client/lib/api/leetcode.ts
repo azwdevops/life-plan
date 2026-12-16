@@ -61,7 +61,7 @@ async function parseOrThrow<T>(response: Response, fallback: string): Promise<T>
 }
 
 export async function fetchLeetCodeQuestions(token: string): Promise<LeetCodeQuestionApi[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode`, {
+  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode/`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   return parseOrThrow(response, "Failed to load LeetCode questions");
@@ -71,7 +71,7 @@ export async function createLeetCodeQuestion(
   token: string,
   data: LeetCodeQuestionInput
 ): Promise<LeetCodeQuestionApi> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode`, {
+  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode/`, {
     method: "POST",
     headers: authJsonHeaders(token),
     body: JSON.stringify(data),
