@@ -6,9 +6,15 @@ from sqlalchemy.orm import Session
 
 from api.v1.endpoints.auth import get_current_user
 from core.database import get_db
-from models.leetcode import LeetCodeQuestion
+from models.leetcode import LeetCodeAlgorithm, LeetCodeQuestion
 from models.user import User
-from schemas.leetcode import LeetCodeQuestionCreate, LeetCodeQuestionOut, LeetCodeQuestionUpdate
+from schemas.leetcode import (
+    LeetCodeAlgorithmCreate,
+    LeetCodeAlgorithmOut,
+    LeetCodeQuestionCreate,
+    LeetCodeQuestionOut,
+    LeetCodeQuestionUpdate,
+)
 
 router = APIRouter()
 
@@ -38,6 +44,62 @@ def _ensure_unique(db: Session, user_id: int, name: str, url: str, exclude_id: i
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A question with this name is already tracked.")
 
 
+def _get_algorithms_for_user(db: Session, user_id: int, algorithm_ids: list[int]) -> list[LeetCodeAlgorithm]:
+    if not algorithm_ids:
+        return []
+    algorithms = (
+        db.query(LeetCodeAlgorithm)
+        .filter(LeetCodeAlgorithm.user_id == user_id, LeetCodeAlgorithm.id.in_(algorithm_ids))
+        .all()
+    )
+    if len(algorithms) != len(set(algorithm_ids)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or more algorithms not found")
+    return algorithms
+
+
+@router.get("/algorithms", response_model=list[LeetCodeAlgorithmOut])
+def list_leetcode_algorithms(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return (
+        db.query(LeetCodeAlgorithm)
+        .filter(LeetCodeAlgorithm.user_id == current_user.id)
+        .order_by(LeetCodeAlgorithm.name.asc())
+        .all()
+    )
+
+
+@router.post("/algorithms", response_model=LeetCodeAlgorithmOut, status_code=status.HTTP_201_CREATED)
+def create_leetcode_algorithm(
+    payload: LeetCodeAlgorithmCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    existing = (
+        db.query(LeetCodeAlgorithm)
+        .filter(LeetCodeAlgorithm.user_id == current_user.id, func.lower(LeetCodeAlgorithm.name) == payload.name.lower())
+        .first()
+    )
+    if existing:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This algorithm already exists.")
+    algorithm = LeetCodeAlgorithm(user_id=current_user.id, name=payload.name)
+    db.add(algorithm)
+    db.commit()
+    db.refresh(algorithm)
+    return algorithm
+
+
+@router.delete("/algorithms/{algorithm_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_leetcode_algorithm(
+    algorithm_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    algorithm = (
+        db.query(LeetCodeAlgorithm)
+        .filter(LeetCodeAlgorithm.id == algorithm_id, LeetCodeAlgorithm.user_id == current_user.id)
+        .first()
+    )
+    if not algorithm:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Algorithm not found")
+    db.delete(algorithm)
+    db.commit()
+
+
 @router.get("/", response_model=list[LeetCodeQuestionOut])
 def list_leetcode_questions(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return (
@@ -63,6 +125,7 @@ def create_leetcode_question(
         url=payload.url,
         difficulty=payload.difficulty,
         is_reviewed=False,
+        algorithms=_get_algorithms_for_user(db, current_user.id, payload.algorithm_ids),
     )
     db.add(question)
     db.commit()
@@ -82,6 +145,7 @@ def update_leetcode_question(
     question.name = payload.name
     question.url = payload.url
     question.difficulty = payload.difficulty
+    question.algorithms = _get_algorithms_for_user(db, current_user.id, payload.algorithm_ids)
 
     if payload.is_reviewed and not question.is_reviewed:
         question.reviewed_at = datetime.now(timezone.utc)

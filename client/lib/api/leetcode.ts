@@ -7,6 +7,11 @@ if (!API_BASE_URL) {
 
 export type LeetCodeDifficulty = "easy" | "medium" | "hard";
 
+export interface LeetCodeAlgorithmApi {
+  id: number;
+  name: string;
+}
+
 export interface LeetCodeQuestionApi {
   id: number;
   name: string;
@@ -15,12 +20,14 @@ export interface LeetCodeQuestionApi {
   is_reviewed: boolean;
   reviewed_at: string | null;
   is_highlighted: boolean;
+  algorithms: LeetCodeAlgorithmApi[];
 }
 
 export interface LeetCodeQuestionInput {
   name: string;
   url: string;
   difficulty: LeetCodeDifficulty;
+  algorithm_ids: number[];
 }
 
 function authJsonHeaders(token: string): HeadersInit {
@@ -91,4 +98,28 @@ export async function deleteLeetCodeQuestion(token: string, questionId: number):
     headers: { Authorization: `Bearer ${token}` },
   });
   return parseOrThrow(response, "Failed to delete question");
+}
+
+export async function fetchLeetCodeAlgorithms(token: string): Promise<LeetCodeAlgorithmApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode/algorithms`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to load algorithms");
+}
+
+export async function createLeetCodeAlgorithm(token: string, name: string): Promise<LeetCodeAlgorithmApi> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode/algorithms`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify({ name }),
+  });
+  return parseOrThrow(response, "Failed to add algorithm");
+}
+
+export async function deleteLeetCodeAlgorithm(token: string, algorithmId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/leetcode/algorithms/${algorithmId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseOrThrow(response, "Failed to delete algorithm");
 }

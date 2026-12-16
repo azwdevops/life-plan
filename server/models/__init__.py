@@ -63,7 +63,7 @@ from models.azw_lyrics_playlists import (
     AzwLyricsVideoTimestamp,
     azw_lyrics_playlist_videos,
 )
-from models.leetcode import LeetCodeQuestion, LeetCodeDifficulty
+from models.leetcode import LeetCodeQuestion, LeetCodeDifficulty, LeetCodeAlgorithm
 
 __all__ = [
     "User",

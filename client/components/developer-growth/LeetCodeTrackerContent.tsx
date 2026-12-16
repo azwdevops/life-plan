@@ -3,9 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RightDrawer } from "@/components/RightDrawer";
 import { RowActionsMenu } from "@/components/azw-books/RowActionsMenu";
+import { LeetCodeAlgorithmPicker } from "@/components/developer-growth/LeetCodeAlgorithmPicker";
 import {
+  useCreateLeetCodeAlgorithm,
   useCreateLeetCodeQuestion,
   useDeleteLeetCodeQuestion,
+  useLeetCodeAlgorithms,
   useLeetCodeQuestions,
   useUpdateLeetCodeQuestion,
 } from "@/lib/hooks/use-leetcode";
@@ -92,10 +95,13 @@ function LeetCodeQuestionForm({
   const isEdit = Boolean(question);
   const createQuestion = useCreateLeetCodeQuestion();
   const updateQuestion = useUpdateLeetCodeQuestion();
+  const { data: algorithms } = useLeetCodeAlgorithms();
+  const createAlgorithm = useCreateLeetCodeAlgorithm();
 
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [difficulty, setDifficulty] = useState<LeetCodeDifficulty>("easy");
+  const [algorithmIds, setAlgorithmIds] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -103,8 +109,17 @@ function LeetCodeQuestionForm({
     setName(question?.name ?? "");
     setUrl(question?.url ?? "");
     setDifficulty(question?.difficulty ?? "easy");
+    setAlgorithmIds(question?.algorithms.map((a) => a.id) ?? []);
     setError(null);
   }, [open, question]);
+
+  const handleCreateAlgorithm = async (name: string) => {
+    try {
+      return await createAlgorithm.mutateAsync(name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add algorithm");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,7 +130,7 @@ function LeetCodeQuestionForm({
       return;
     }
 
-    const data = { name: name.trim(), url: url.trim(), difficulty };
+    const data = { name: name.trim(), url: url.trim(), difficulty, algorithm_ids: algorithmIds };
 
     try {
       if (isEdit && question) {
@@ -188,6 +203,16 @@ function LeetCodeQuestionForm({
               </option>
             ))}
           </select>
+        </div>
+
+        <div>
+          <label className="mb-2 block text-sm font-semibold text-indigo-700 dark:text-gray-300">Algorithms</label>
+          <LeetCodeAlgorithmPicker
+            algorithms={algorithms ?? []}
+            selectedIds={algorithmIds}
+            onChange={setAlgorithmIds}
+            onCreateAlgorithm={handleCreateAlgorithm}
+          />
         </div>
       </form>
     </RightDrawer>
@@ -271,6 +296,7 @@ export function LeetCodeTrackerContent() {
         difficulty: question.difficulty,
         is_reviewed: !question.is_reviewed,
         is_highlighted: question.is_highlighted,
+        algorithm_ids: question.algorithms.map((a) => a.id),
       },
     });
   };
@@ -284,6 +310,7 @@ export function LeetCodeTrackerContent() {
         difficulty: question.difficulty,
         is_reviewed: question.is_reviewed,
         is_highlighted: !question.is_highlighted,
+        algorithm_ids: question.algorithms.map((a) => a.id),
       },
     });
   };
@@ -390,12 +417,27 @@ export function LeetCodeTrackerContent() {
                     {difficultyLabel(q.difficulty)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between pt-2 text-sm">
+                <div className="flex items-center justify-between py-2 text-sm">
                   <span className="text-zinc-500 dark:text-zinc-400">Status</span>
                   <span className="text-zinc-700 dark:text-zinc-300">
                     {q.is_reviewed ? "Reviewed" : "Not reviewed"}
                   </span>
                 </div>
+                {q.algorithms.length > 0 && (
+                  <div className="flex items-start justify-between gap-2 pt-2 text-sm">
+                    <span className="flex-shrink-0 text-zinc-500 dark:text-zinc-400">Algorithms</span>
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {q.algorithms.map((a) => (
+                        <span
+                          key={a.id}
+                          className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
+                        >
+                          {a.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -414,6 +456,9 @@ export function LeetCodeTrackerContent() {
                   </th>
                   <th className="border-b border-l border-zinc-400 px-3 py-1.5 text-left font-semibold text-zinc-700 dark:border-zinc-600 dark:text-zinc-300">
                     Status
+                  </th>
+                  <th className="border-b border-l border-zinc-400 px-3 py-1.5 text-left font-semibold text-zinc-700 dark:border-zinc-600 dark:text-zinc-300">
+                    Algorithms
                   </th>
                   <th className="w-20 border-b border-l border-zinc-400 px-3 py-1.5 dark:border-zinc-600" />
                 </tr>
@@ -459,6 +504,18 @@ export function LeetCodeTrackerContent() {
                     </td>
                     <td className="border-b border-l border-zinc-400 px-3 py-1.5 align-middle text-zinc-600 dark:border-zinc-600 dark:text-zinc-400">
                       {q.is_reviewed ? "Reviewed" : "Not reviewed"}
+                    </td>
+                    <td className="border-b border-l border-zinc-400 px-3 py-1.5 align-middle dark:border-zinc-600">
+                      <div className="flex flex-wrap gap-1">
+                        {q.algorithms.map((a) => (
+                          <span
+                            key={a.id}
+                            className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
+                          >
+                            {a.name}
+                          </span>
+                        ))}
+                      </div>
                     </td>
                     <td className="border-b border-l border-zinc-400 px-3 py-1.5 align-middle dark:border-zinc-600">
                       {rowActionsMenu(q)}

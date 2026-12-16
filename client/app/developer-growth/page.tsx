@@ -13,9 +13,9 @@ import { ResumesListContent } from "@/components/resume-builder/ResumesListConte
 type DeveloperGrowthTab = "revision" | "resume" | "leetcode";
 
 const TAB_CONFIG: Array<{ id: DeveloperGrowthTab; label: string }> = [
+  { id: "leetcode", label: "LeetCode" },
   { id: "revision", label: "Developer Revision" },
   { id: "resume", label: "Resume & Cover Letter" },
-  { id: "leetcode", label: "LeetCode" },
 ];
 
 function DeveloperGrowthContent() {

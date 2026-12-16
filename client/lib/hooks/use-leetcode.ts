@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  createLeetCodeAlgorithm,
   createLeetCodeQuestion,
+  deleteLeetCodeAlgorithm,
   deleteLeetCodeQuestion,
+  fetchLeetCodeAlgorithms,
   fetchLeetCodeQuestions,
   updateLeetCodeQuestion,
   type LeetCodeQuestionInput,
@@ -10,6 +13,10 @@ import { useAuth } from "./use-auth";
 
 function invalidateLeetCodeQuestions(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["leetcode-questions"] });
+}
+
+function invalidateLeetCodeAlgorithms(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["leetcode-algorithms"] });
 }
 
 export function useLeetCodeQuestions() {
@@ -60,5 +67,41 @@ export function useDeleteLeetCodeQuestion() {
       return deleteLeetCodeQuestion(token, questionId);
     },
     onSuccess: () => invalidateLeetCodeQuestions(queryClient),
+  });
+}
+
+export function useLeetCodeAlgorithms() {
+  const { token, isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: ["leetcode-algorithms", token],
+    queryFn: () => fetchLeetCodeAlgorithms(token as string),
+    enabled: Boolean(token) && isAuthenticated,
+  });
+}
+
+export function useCreateLeetCodeAlgorithm() {
+  const queryClient = useQueryClient();
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: (name: string) => {
+      if (!token) throw new Error("Not authenticated");
+      return createLeetCodeAlgorithm(token, name);
+    },
+    onSuccess: () => invalidateLeetCodeAlgorithms(queryClient),
+  });
+}
+
+export function useDeleteLeetCodeAlgorithm() {
+  const queryClient = useQueryClient();
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: (algorithmId: number) => {
+      if (!token) throw new Error("Not authenticated");
+      return deleteLeetCodeAlgorithm(token, algorithmId);
+    },
+    onSuccess: () => {
+      invalidateLeetCodeAlgorithms(queryClient);
+      invalidateLeetCodeQuestions(queryClient);
+    },
   });
 }
