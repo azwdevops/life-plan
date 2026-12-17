@@ -44,5 +44,10 @@ class Settings(BaseSettings):
     MONGO_USER: str = _env_config("LIFE_PLAN_MONGO_USER", default="")
     MONGO_PASSWORD: str = _env_config("LIFE_PLAN_MONGO_PASSWORD", default="")
 
+    # Celery broker (RabbitMQ) - offloads long-running Ops Guardian backup tasks off the
+    # API process. Reuses an existing app's RabbitMQ vhost/user; life-plan's tasks are kept
+    # separate via the "life_plan" queue name (see server/celery_app.py), not a dedicated vhost.
+    CELERY_BROKER_URL: str = _env_config("LIFE_PLAN_CELERY_BROKER_URL", default="")
+
 
 settings = Settings()

@@ -1,6 +1,6 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
+from sqlalchemy.sql import expression, func
 
 from core.database import Base
 
@@ -16,6 +16,10 @@ class OpsGuardianDatabaseBackup(Base):
     google_drive_folder_id = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     latest_backup_datetime = Column(DateTime(timezone=True), nullable=True)
+    is_running = Column(Boolean, nullable=False, server_default=expression.false(), default=False)
+    running_since = Column(DateTime(timezone=True), nullable=True)
+    last_run_status = Column(String(20), nullable=True)
+    last_run_error = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -29,6 +33,10 @@ class OpsGuardianFileBackup(Base):
     google_drive_folder_id = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     latest_backup_datetime = Column(DateTime(timezone=True), nullable=True)
+    is_running = Column(Boolean, nullable=False, server_default=expression.false(), default=False)
+    running_since = Column(DateTime(timezone=True), nullable=True)
+    last_run_status = Column(String(20), nullable=True)
+    last_run_error = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

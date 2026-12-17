@@ -1,15 +1,12 @@
-import logging
-import threading
-from datetime import datetime
-from typing import Any, Dict
-from urllib.parse import urlsplit
+from datetime import datetime, timedelta, timezone
+from typing import Union
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from api.v1.endpoints.auth import require_groups
-from core.config import settings
-from core.database import SessionLocal, get_db
+from core.database import get_db
+from core.utils_db_backup import test_backup_connection
 from models.ops_guardian_backup import OpsGuardianDatabaseBackup, OpsGuardianFileBackup
 from models.user import User
 from schemas.ops_guardian_backup import (
@@ -20,114 +17,27 @@ from schemas.ops_guardian_backup import (
     OpsGuardianFileBackupOut,
     OpsGuardianFileBackupUpdate,
 )
+from tasks_backup import run_database_backup_task, run_file_backup_task
 
 router = APIRouter()
-logger = logging.getLogger("uvicorn.error")
 
-RETENTION_COUNT = 30
-_active_db_backups: set[int] = set()
-_active_file_backups: set[int] = set()
-
-
-def _start_daemon_thread(target, *args) -> None:
-    thread = threading.Thread(target=target, args=args, daemon=True)
-    thread.start()
+# If a backup is still marked "running" after this long, assume the worker that was
+# running it crashed/was restarted without ever reaching the task's finally block, and
+# self-heal instead of leaving it stuck blocking future triggers forever.
+STALE_RUNNING_AFTER = timedelta(hours=2)
 
 
-def _postgres_credentials_from_database_url() -> Dict[str, str]:
-    parsed = urlsplit(settings.DATABASE_URL)
-    if not parsed.hostname or not parsed.username:
-        raise ValueError("DATABASE_URL is not a valid postgresql connection string")
-    return {
-        "db_host": parsed.hostname,
-        "db_user": parsed.username,
-        "db_password": parsed.password or "",
-    }
-
-
-def build_backup_config(db_backup: OpsGuardianDatabaseBackup) -> Dict[str, Any]:
-    if db_backup.db_type == "postgresql":
-        credentials = _postgres_credentials_from_database_url()
-    elif db_backup.db_type == "mongodb":
-        if not settings.MONGO_HOST:
-            raise ValueError("LIFE_PLAN_MONGO_HOST is not configured")
-        credentials = {
-            "db_host": settings.MONGO_HOST,
-            "db_user": settings.MONGO_USER,
-            "db_password": settings.MONGO_PASSWORD,
-        }
-    else:
-        raise ValueError(f"Unsupported database type: {db_backup.db_type}")
-
-    return {
-        **credentials,
-        "db_name": db_backup.db_name,
-        "db_type": db_backup.db_type,
-        "backup_path": db_backup.backup_path,
-        "google_drive_folder_id": db_backup.google_drive_folder_id,
-    }
-
-
-def test_backup_connection(db_backup: OpsGuardianDatabaseBackup) -> None:
-    config = build_backup_config(db_backup)
-
-    if db_backup.db_type == "postgresql":
-        import psycopg2
-
-        conn = psycopg2.connect(
-            host=config["db_host"], user=config["db_user"], password=config["db_password"], database=db_backup.db_name
-        )
-        conn.close()
+def _reclaim_if_stale(backup: Union[OpsGuardianDatabaseBackup, OpsGuardianFileBackup], db: Session) -> None:
+    if not backup.is_running:
+        return
+    if backup.running_since and datetime.now(timezone.utc) - backup.running_since < STALE_RUNNING_AFTER:
         return
 
-    if db_backup.db_type == "mongodb":
-        from pymongo import MongoClient
-
-        client = MongoClient(host=config["db_host"], port=27017)
-        client[db_backup.db_name].list_collection_names()
-        client.close()
-        return
-
-    raise ValueError(f"Unsupported database type: {db_backup.db_type}")
-
-
-def _run_db_backup_task(backup_id: int) -> None:
-    db = SessionLocal()
-    try:
-        db_backup = db.query(OpsGuardianDatabaseBackup).filter(OpsGuardianDatabaseBackup.id == backup_id).first()
-        if not db_backup:
-            return
-
-        from core.utils_db_backup import upload_database_backup_file
-
-        backup_config = build_backup_config(db_backup)
-        upload_database_backup_file(backup_config=backup_config, retention_count=RETENTION_COUNT)
-        db_backup.latest_backup_datetime = datetime.utcnow()
-        db.commit()
-    except Exception:
-        logger.exception("Database backup failed for backup_id=%s", backup_id)
-        db.rollback()
-    finally:
-        _active_db_backups.discard(backup_id)
-        db.close()
-
-
-def _run_file_backup_task(backup_id: int) -> None:
-    db = SessionLocal()
-    try:
-        file_backup = db.query(OpsGuardianFileBackup).filter(OpsGuardianFileBackup.id == backup_id).first()
-        if not file_backup:
-            return
-
-        from core.utils_file_backup import run_incremental_file_backup
-
-        run_incremental_file_backup(file_backup, db)
-    except Exception:
-        logger.exception("File backup failed for backup_id=%s", backup_id)
-        db.rollback()
-    finally:
-        _active_file_backups.discard(backup_id)
-        db.close()
+    backup.is_running = False
+    backup.running_since = None
+    backup.last_run_status = "failed"
+    backup.last_run_error = "Backup did not report completion in time (worker likely crashed or restarted)."
+    db.commit()
 
 
 @router.get("/database-backups", response_model=list[OpsGuardianDatabaseBackupOut])
@@ -214,17 +124,31 @@ def trigger_database_backup(
     if not db_backup.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Backup configuration is not active")
 
-    if backup_id in _active_db_backups:
+    _reclaim_if_stale(db_backup, db)
+    if db_backup.is_running:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Backup is already running for this configuration")
 
-    _active_db_backups.add(backup_id)
-    _start_daemon_thread(_run_db_backup_task, backup_id)
+    db_backup.is_running = True
+    db_backup.running_since = datetime.now(timezone.utc)
+    db.commit()
+    run_database_backup_task.delay(backup_id)
     return {"message": "Backup started in background", "backup_id": backup_id}
 
 
 @router.get("/database-backups/{backup_id}/backup-status")
-def get_database_backup_status(backup_id: int, current_user: User = Depends(require_groups("admin"))):
-    return {"running": backup_id in _active_db_backups}
+def get_database_backup_status(
+    backup_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_groups("admin"))
+):
+    db_backup = db.query(OpsGuardianDatabaseBackup).filter(OpsGuardianDatabaseBackup.id == backup_id).first()
+    if not db_backup:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Database backup configuration not found")
+
+    _reclaim_if_stale(db_backup, db)
+    return {
+        "running": db_backup.is_running,
+        "last_run_status": db_backup.last_run_status,
+        "last_run_error": db_backup.last_run_error,
+    }
 
 
 @router.get("/file-backups", response_model=list[OpsGuardianFileBackupOut])
@@ -329,14 +253,28 @@ def trigger_file_backup(
     if not file_backup.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File backup configuration is not active")
 
-    if backup_id in _active_file_backups:
+    _reclaim_if_stale(file_backup, db)
+    if file_backup.is_running:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="File backup is already running for this configuration")
 
-    _active_file_backups.add(backup_id)
-    _start_daemon_thread(_run_file_backup_task, backup_id)
+    file_backup.is_running = True
+    file_backup.running_since = datetime.now(timezone.utc)
+    db.commit()
+    run_file_backup_task.delay(backup_id)
     return {"message": "File backup started in background", "backup_id": backup_id}
 
 
 @router.get("/file-backups/{backup_id}/backup-status")
-def get_file_backup_status(backup_id: int, current_user: User = Depends(require_groups("admin"))):
-    return {"running": backup_id in _active_file_backups}
+def get_file_backup_status(
+    backup_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_groups("admin"))
+):
+    file_backup = db.query(OpsGuardianFileBackup).filter(OpsGuardianFileBackup.id == backup_id).first()
+    if not file_backup:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File backup configuration not found")
+
+    _reclaim_if_stale(file_backup, db)
+    return {
+        "running": file_backup.is_running,
+        "last_run_status": file_backup.last_run_status,
+        "last_run_error": file_backup.last_run_error,
+    }

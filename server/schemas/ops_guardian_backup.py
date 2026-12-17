@@ -15,6 +15,9 @@ class OpsGuardianDatabaseBackupOut(BaseModel):
     google_drive_folder_id: str
     is_active: bool
     latest_backup_datetime: Optional[datetime] = None
+    is_running: bool
+    last_run_status: Optional[str] = None
+    last_run_error: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -47,6 +50,9 @@ class OpsGuardianFileBackupOut(BaseModel):
     google_drive_folder_id: str
     is_active: bool
     latest_backup_datetime: Optional[datetime] = None
+    is_running: bool
+    last_run_status: Optional[str] = None
+    last_run_error: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

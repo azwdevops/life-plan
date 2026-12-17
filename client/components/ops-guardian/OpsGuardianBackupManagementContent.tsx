@@ -116,6 +116,10 @@ export function OpsGuardianBackupManagementContent() {
             next.delete(backupId);
             return next;
           });
+          refetchDbBackups();
+          if (status.last_run_status === "failed") {
+            setToast(status.last_run_error ?? "Database backup failed");
+          }
         }
       } catch {
         clearInterval(interval);
@@ -135,6 +139,10 @@ export function OpsGuardianBackupManagementContent() {
             next.delete(backupId);
             return next;
           });
+          refetchFileBackups();
+          if (status.last_run_status === "failed") {
+            setToast(status.last_run_error ?? "File backup failed");
+          }
         }
       } catch {
         clearInterval(interval);

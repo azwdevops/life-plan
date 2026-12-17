@@ -16,6 +16,9 @@ export interface OpsGuardianDatabaseBackupApi {
   google_drive_folder_id: string;
   is_active: boolean;
   latest_backup_datetime: string | null;
+  is_running: boolean;
+  last_run_status: string | null;
+  last_run_error: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -36,6 +39,9 @@ export interface OpsGuardianFileBackupApi {
   google_drive_folder_id: string;
   is_active: boolean;
   latest_backup_datetime: string | null;
+  is_running: boolean;
+  last_run_status: string | null;
+  last_run_error: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -135,7 +141,13 @@ export async function triggerDatabaseBackup(token: string, backupId: number): Pr
   return parseOrThrow(response, "Failed to trigger backup");
 }
 
-export async function getDatabaseBackupStatus(token: string, backupId: number): Promise<{ running: boolean }> {
+export interface BackupStatusApi {
+  running: boolean;
+  last_run_status: string | null;
+  last_run_error: string | null;
+}
+
+export async function getDatabaseBackupStatus(token: string, backupId: number): Promise<BackupStatusApi> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/ops-guardian/backups/database-backups/${backupId}/backup-status`,
     { headers: { Authorization: `Bearer ${token}` } }
@@ -209,7 +221,7 @@ export async function triggerFileBackup(token: string, backupId: number): Promis
   return parseOrThrow(response, "Failed to trigger file backup");
 }
 
-export async function getFileBackupStatus(token: string, backupId: number): Promise<{ running: boolean }> {
+export async function getFileBackupStatus(token: string, backupId: number): Promise<BackupStatusApi> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/ops-guardian/backups/file-backups/${backupId}/backup-status`,
     { headers: { Authorization: `Bearer ${token}` } }

@@ -3,13 +3,73 @@ import shutil
 import subprocess
 import time
 from typing import Any, Dict
+from urllib.parse import urlsplit
 
+from core.config import settings
 from core.google_drive import (
     create_file_in_drive_folder,
     delete_old_backups_except_latest_n,
     get_drive_service,
     prepare_drive_folder,
 )
+from models.ops_guardian_backup import OpsGuardianDatabaseBackup
+
+
+def _postgres_credentials_from_database_url() -> Dict[str, str]:
+    parsed = urlsplit(settings.DATABASE_URL)
+    if not parsed.hostname or not parsed.username:
+        raise ValueError("DATABASE_URL is not a valid postgresql connection string")
+    return {
+        "db_host": parsed.hostname,
+        "db_user": parsed.username,
+        "db_password": parsed.password or "",
+    }
+
+
+def build_backup_config(db_backup: OpsGuardianDatabaseBackup) -> Dict[str, Any]:
+    if db_backup.db_type == "postgresql":
+        credentials = _postgres_credentials_from_database_url()
+    elif db_backup.db_type == "mongodb":
+        if not settings.MONGO_HOST:
+            raise ValueError("LIFE_PLAN_MONGO_HOST is not configured")
+        credentials = {
+            "db_host": settings.MONGO_HOST,
+            "db_user": settings.MONGO_USER,
+            "db_password": settings.MONGO_PASSWORD,
+        }
+    else:
+        raise ValueError(f"Unsupported database type: {db_backup.db_type}")
+
+    return {
+        **credentials,
+        "db_name": db_backup.db_name,
+        "db_type": db_backup.db_type,
+        "backup_path": db_backup.backup_path,
+        "google_drive_folder_id": db_backup.google_drive_folder_id,
+    }
+
+
+def test_backup_connection(db_backup: OpsGuardianDatabaseBackup) -> None:
+    config = build_backup_config(db_backup)
+
+    if db_backup.db_type == "postgresql":
+        import psycopg2
+
+        conn = psycopg2.connect(
+            host=config["db_host"], user=config["db_user"], password=config["db_password"], database=db_backup.db_name
+        )
+        conn.close()
+        return
+
+    if db_backup.db_type == "mongodb":
+        from pymongo import MongoClient
+
+        client = MongoClient(host=config["db_host"], port=27017)
+        client[db_backup.db_name].list_collection_names()
+        client.close()
+        return
+
+    raise ValueError(f"Unsupported database type: {db_backup.db_type}")
 
 
 def _verify_backup_file(backup_file_path: str) -> None:

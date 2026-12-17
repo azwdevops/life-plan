@@ -13,6 +13,7 @@ import { ChannelsDrawer } from "@/components/music-business/ChannelsDrawer";
 import { LinkedInPagesDrawer } from "@/components/music-business/LinkedInPagesDrawer";
 import { BookIdeasDrawer } from "@/components/azw-books/BookIdeasDrawer";
 import { PostExpenseDrawer } from "@/components/money-flow/PostExpenseDrawer";
+import { QuickTrackerDrawer, QuickTrackerTriggerIcon } from "@/components/QuickTrackerDrawer";
 import { usePageHeaderActionsValue, usePageHeaderExtraValue, usePageHeaderMenuExtraValue, type PageHeaderAction } from "@/contexts/PageHeaderActionsContext";
 
 export interface CashAnalysisSummary {
@@ -172,6 +173,7 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
   const [linkedInDrawerOpen, setLinkedInDrawerOpen] = useState(false);
   const [bookIdeasDrawerOpen, setBookIdeasDrawerOpen] = useState(false);
   const [postExpenseDrawerOpen, setPostExpenseDrawerOpen] = useState(false);
+  const [quickTrackerDrawerOpen, setQuickTrackerDrawerOpen] = useState(false);
   const [isAppSwitcherOpen, setIsAppSwitcherOpen] = useState(false);
   const appSwitcherRef = useRef<HTMLDivElement>(null);
 
@@ -281,7 +283,18 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
           <div className="flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 md:gap-x-5">
             {isAuthenticated && showHeaderTimeTracker === true ? (
               <>
-                <HeaderTimeTracker inline />
+                <div className="flex items-center gap-1.5">
+                  <HeaderTimeTracker inline />
+                  <button
+                    type="button"
+                    onClick={() => setQuickTrackerDrawerOpen(true)}
+                    aria-label="Resume tracking a project"
+                    title="Resume tracking a project"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    <QuickTrackerTriggerIcon className="h-4 w-4" />
+                  </button>
+                </div>
                 <HeaderDailyProductiveList />
                 <HeaderCountdownTimer inline />
               </>
@@ -422,6 +435,7 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
     <LinkedInPagesDrawer open={linkedInDrawerOpen} onClose={() => setLinkedInDrawerOpen(false)} />
     <BookIdeasDrawer open={bookIdeasDrawerOpen} onClose={() => setBookIdeasDrawerOpen(false)} />
     <PostExpenseDrawer open={postExpenseDrawerOpen} onClose={() => setPostExpenseDrawerOpen(false)} />
+    <QuickTrackerDrawer open={quickTrackerDrawerOpen} onClose={() => setQuickTrackerDrawerOpen(false)} />
     </>
   );
 }
