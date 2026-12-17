@@ -124,10 +124,6 @@ def trigger_database_backup(
     if not db_backup.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Backup configuration is not active")
 
-    _reclaim_if_stale(db_backup, db)
-    if db_backup.is_running:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Backup is already running for this configuration")
-
     db_backup.is_running = True
     db_backup.running_since = datetime.now(timezone.utc)
     db.commit()
@@ -252,10 +248,6 @@ def trigger_file_backup(
 
     if not file_backup.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File backup configuration is not active")
-
-    _reclaim_if_stale(file_backup, db)
-    if file_backup.is_running:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="File backup is already running for this configuration")
 
     file_backup.is_running = True
     file_backup.running_since = datetime.now(timezone.utc)
