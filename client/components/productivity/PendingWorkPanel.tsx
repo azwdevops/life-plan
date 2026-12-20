@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, memo } from "react";
 import { createPortal } from "react-dom";
+import DatePicker from "react-datepicker";
+import "react-datepicker/dist/react-datepicker.css";
 import { Dialog } from "@/components/Dialog";
+import { RightDrawer } from "@/components/RightDrawer";
 import {
   addPendingCategory,
   addPendingItem,
+  computePendingDurationDays,
   createEmptyPendingWorkStore,
   isPendingCategoryNameTaken,
   isPendingItemTitleTakenInCategory,
@@ -17,7 +21,9 @@ import {
   savePendingWorkStore,
   savePendingWorkVisibility,
   setAllCategoriesVisible,
+  setPendingItemStatus,
   toggleVisibleCategory,
+  type PendingWorkStatus,
   type PendingWorkStore,
 } from "@/lib/pending-work-storage";
 import {
@@ -26,21 +32,275 @@ import {
   fetchPendingWorkStore,
   patchPendingCategory,
   patchPendingItem,
+  patchPendingItemStatus,
   postPendingCategory,
   postPendingItem,
 } from "@/lib/api/pending-work";
 import { useAuth } from "@/lib/hooks/use-auth";
 
-function IconPencil({ className }: { className?: string }) {
+const STATUS_FILTERS: Array<{ value: PendingWorkStatus | "all"; label: string }> = [
+  { value: "pending", label: "Pending" },
+  { value: "ongoing", label: "Ongoing" },
+  { value: "completed", label: "Completed" },
+  { value: "all", label: "All" },
+];
+
+const STATUS_LABELS: Record<PendingWorkStatus, string> = {
+  pending: "Pending",
+  ongoing: "Ongoing",
+  completed: "Completed",
+};
+
+function formatPendingDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** Calendar-day timestamp (ignores time-of-day) so same-day stage dates compare as equal, not "before". */
+function dayStart(d: Date): number {
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function IconMenuAlt({ className }: { className?: string }) {
   return (
-    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-      />
+    <svg className={className} viewBox="0 0 17 17" fill="currentColor" aria-hidden>
+      <path d="M16 2v2h-11v-2h11zM5 9h11v-2h-11v2zM5 14h11v-2h-11v2zM2 2c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 7c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 12c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1z" />
     </svg>
+  );
+}
+
+function PendingBoardMenu({
+  onEditName,
+  onAddItem,
+  onHide,
+  onDelete,
+}: {
+  onEditName: () => void;
+  onAddItem: () => void;
+  onHide: () => void;
+  onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [menuFixed, setMenuFixed] = useState<{ top: number; right: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  const updateMenuPosition = useCallback(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const offset = { x: 0, y: 0 };
+    setMenuFixed({
+      top: r.bottom + 4 + offset.y,
+      right: window.innerWidth - r.right - offset.x,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuFixed(null);
+      return;
+    }
+    updateMenuPosition();
+    const onScrollOrResize = () => updateMenuPosition();
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [open, updateMenuPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="flex justify-end" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Board actions"
+        onClick={() => setOpen((o) => !o)}
+        className="shrink-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-200/90 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+      >
+        <IconMenuAlt className="h-5 w-5" />
+      </button>
+      {open && menuFixed ? (
+        <ul
+          className="fixed z-80 min-w-36 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
+          style={{ top: menuFixed.top, right: menuFixed.right }}
+          role="menu"
+        >
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              onClick={() => {
+                setOpen(false);
+                onEditName();
+              }}
+            >
+              Edit name
+            </button>
+          </li>
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              onClick={() => {
+                setOpen(false);
+                onAddItem();
+              }}
+            >
+              Add item
+            </button>
+          </li>
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              onClick={() => {
+                setOpen(false);
+                onHide();
+              }}
+            >
+              Hide board
+            </button>
+          </li>
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+              onClick={() => {
+                setOpen(false);
+                onDelete();
+              }}
+            >
+              Delete board
+            </button>
+          </li>
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function PendingItemMenu({ onEdit, onRemove }: { onEdit: () => void; onRemove: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [menuFixed, setMenuFixed] = useState<{ top: number; right: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  const updateMenuPosition = useCallback(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const offset = { x: 0, y: 0 };
+    setMenuFixed({
+      top: r.bottom + 4 + offset.y,
+      right: window.innerWidth - r.right - offset.x,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuFixed(null);
+      return;
+    }
+    updateMenuPosition();
+    const onScrollOrResize = () => updateMenuPosition();
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [open, updateMenuPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="flex justify-end" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Item actions"
+        onClick={() => setOpen((o) => !o)}
+        className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+      >
+        <IconMenuAlt className="h-4 w-4" />
+      </button>
+      {open && menuFixed ? (
+        <ul
+          className="fixed z-80 min-w-32 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
+          style={{ top: menuFixed.top, right: menuFixed.right }}
+          role="menu"
+        >
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              onClick={() => {
+                setOpen(false);
+                onEdit();
+              }}
+            >
+              Edit
+            </button>
+          </li>
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+              onClick={() => {
+                setOpen(false);
+                onRemove();
+              }}
+            >
+              Delete
+            </button>
+          </li>
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -55,13 +315,23 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
   );
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
-  const [itemDialogOpen, setItemDialogOpen] = useState(false);
+  const [itemDrawerOpen, setItemDrawerOpen] = useState(false);
+  const [itemDrawerEditingId, setItemDrawerEditingId] = useState<string | null>(null);
+  const [itemStatusDraft, setItemStatusDraft] = useState<PendingWorkStatus>("pending");
+  const [itemPendingSinceDraft, setItemPendingSinceDraft] = useState<Date>(() => new Date());
+  const [itemOngoingSinceDraft, setItemOngoingSinceDraft] = useState<Date | null>(null);
+  const [itemCompletedOnDraft, setItemCompletedOnDraft] = useState<Date | null>(null);
+  const [statusFilter, setStatusFilter] = useState<PendingWorkStatus | "all">("pending");
+  const [boardSearchByCategory, setBoardSearchByCategory] = useState<Record<string, string>>({});
   const [removeItemConfirm, setRemoveItemConfirm] = useState<{ id: string; title: string } | null>(null);
   const [removeCategoryConfirm, setRemoveCategoryConfirm] = useState<{
     id: string;
     name: string;
     itemCount: number;
   } | null>(null);
+  const [deleteCategoryPassword, setDeleteCategoryPassword] = useState("");
+  const [deleteCategoryError, setDeleteCategoryError] = useState<string | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [itemCategoryId, setItemCategoryId] = useState("");
   const [itemTitle, setItemTitle] = useState("");
@@ -79,7 +349,7 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const categoryPickerRef = useRef<HTMLDivElement>(null);
-  const categoryTriggerRef = useRef<HTMLButtonElement>(null);
+  const categoryTriggerRef = useRef<HTMLInputElement>(null);
   const [categoryMenuLayout, setCategoryMenuLayout] = useState<{
     top: number;
     left: number;
@@ -229,12 +499,12 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
   }, [store.categories, itemCategorySearch]);
 
   useEffect(() => {
-    if (!itemDialogOpen) {
+    if (!itemDrawerOpen) {
       setItemCategorySearch("");
       setItemCategoryComboOpen(false);
       setItemComboListLayout(null);
     }
-  }, [itemDialogOpen]);
+  }, [itemDrawerOpen]);
 
   useLayoutEffect(() => {
     if (!itemCategoryComboOpen) {
@@ -275,19 +545,51 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
   }, [itemCategoryComboOpen]);
 
   const openAddItem = () => {
+    setItemDrawerEditingId(null);
     setItemCategoryId(store.categories[0]?.id ?? "");
     setItemTitle("");
+    setItemStatusDraft("pending");
+    setItemPendingSinceDraft(new Date());
+    setItemOngoingSinceDraft(null);
+    setItemCompletedOnDraft(null);
     setItemCategoryComboOpen(false);
     setItemCategorySearch("");
-    setItemDialogOpen(true);
+    setItemDrawerOpen(true);
   };
 
   const openAddItemForBoard = (categoryId: string) => {
+    setItemDrawerEditingId(null);
     setItemCategoryId(categoryId);
     setItemTitle("");
+    setItemStatusDraft("pending");
+    setItemPendingSinceDraft(new Date());
+    setItemOngoingSinceDraft(null);
+    setItemCompletedOnDraft(null);
     setItemCategoryComboOpen(false);
     setItemCategorySearch("");
-    setItemDialogOpen(true);
+    setItemDrawerOpen(true);
+  };
+
+  const openEditItem = (item: {
+    id: string;
+    categoryId: string;
+    title: string;
+    status: PendingWorkStatus;
+    createdAt: string;
+    ongoingAt: string | null;
+    completedAt: string | null;
+  }) => {
+    setEditingBoardCategoryId(null);
+    setItemDrawerEditingId(item.id);
+    setItemCategoryId(item.categoryId);
+    setItemTitle(item.title);
+    setItemStatusDraft(item.status);
+    setItemPendingSinceDraft(new Date(item.createdAt));
+    setItemOngoingSinceDraft(item.ongoingAt ? new Date(item.ongoingAt) : null);
+    setItemCompletedOnDraft(item.completedAt ? new Date(item.completedAt) : null);
+    setItemCategoryComboOpen(false);
+    setItemCategorySearch("");
+    setItemDrawerOpen(true);
   };
 
   const selectedItemCategoryName = useMemo(
@@ -299,21 +601,11 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
   const [editingBoardNameDraft, setEditingBoardNameDraft] = useState("");
   const boardTitleInputRef = useRef<HTMLInputElement>(null);
 
-  const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [editingItemTitleDraft, setEditingItemTitleDraft] = useState("");
-  const itemTitleInputRef = useRef<HTMLInputElement>(null);
-
   useEffect(() => {
     if (!editingBoardCategoryId || !boardTitleInputRef.current) return;
     boardTitleInputRef.current.focus();
     boardTitleInputRef.current.select();
   }, [editingBoardCategoryId]);
-
-  useEffect(() => {
-    if (!editingItemId || !itemTitleInputRef.current) return;
-    itemTitleInputRef.current.focus();
-    itemTitleInputRef.current.select();
-  }, [editingItemId]);
 
   const commitBoardRename = (categoryId: string) => {
     const t = editingBoardNameDraft.trim();
@@ -342,44 +634,37 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
     setEditingBoardNameDraft("");
   };
 
-  const commitItemRename = (itemId: string) => {
-    const t = editingItemTitleDraft.trim();
-    if (!t) {
-      setEditingItemId(null);
-      return;
-    }
-    const itemRow = store.items.find((i) => i.id === itemId);
-    const itemCategoryId = itemRow?.categoryId ?? "";
+  const handleStatusChange = (
+    itemId: string,
+    nextStatus: PendingWorkStatus,
+    dates?: { ongoingAt?: string; completedAt?: string }
+  ) => {
     if (!token) {
-      if (isPendingItemTitleTakenInCategory(store, itemCategoryId, t, itemId)) {
-        setMutationError("An item with this title already exists in this category.");
-        return;
-      }
-      setEditingItemId(null);
-      updateStoreLocal((s) => renamePendingItem(s, itemId, t));
-      setMutationError(null);
-      return;
+      updateStoreLocal((s) => setPendingItemStatus(s, itemId, nextStatus, dates));
+      return Promise.resolve();
     }
-    void (async () => {
+    return (async () => {
       try {
-        const row = await patchPendingItem(token, itemId, t);
-        setEditingItemId(null);
+        const row = await patchPendingItemStatus(token, itemId, nextStatus, dates);
         setStore((prev) => ({
           ...prev,
           items: prev.items.map((i) =>
-            i.id === row.id ? { ...i, title: row.title, categoryId: row.category_id } : i
+            i.id === row.id
+              ? {
+                  ...i,
+                  status: row.status,
+                  createdAt: row.created_at,
+                  ongoingAt: row.ongoing_at,
+                  completedAt: row.completed_at,
+                }
+              : i
           ),
         }));
         setMutationError(null);
       } catch (err) {
-        setMutationError(err instanceof Error ? err.message : "Could not save the item title.");
+        setMutationError(err instanceof Error ? err.message : "Could not update the status.");
       }
     })();
-  };
-
-  const cancelItemRename = () => {
-    setEditingItemId(null);
-    setEditingItemTitleDraft("");
   };
 
   const submitCategory = () => {
@@ -420,23 +705,84 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
   };
 
   const submitItem = () => {
-    if (!itemCategoryId) return;
     const title = itemTitle.trim();
     if (!title) return;
+    const pendingSinceIso = itemPendingSinceDraft.toISOString();
+
+    if (itemDrawerEditingId) {
+      const itemId = itemDrawerEditingId;
+      if (itemOngoingSinceDraft && dayStart(itemOngoingSinceDraft) < dayStart(itemPendingSinceDraft)) {
+        setMutationError("Ongoing date cannot be before the pending date.");
+        return;
+      }
+      if (itemCompletedOnDraft) {
+        const ongoingFloor = itemOngoingSinceDraft ?? itemPendingSinceDraft;
+        if (dayStart(itemCompletedOnDraft) < dayStart(ongoingFloor)) {
+          setMutationError("Completed date cannot be before the ongoing date.");
+          return;
+        }
+      }
+      const statusDates = {
+        ongoingAt: itemOngoingSinceDraft ? itemOngoingSinceDraft.toISOString() : undefined,
+        completedAt: itemCompletedOnDraft ? itemCompletedOnDraft.toISOString() : undefined,
+      };
+      if (!token) {
+        if (isPendingItemTitleTakenInCategory(store, itemCategoryId, title, itemId)) {
+          setMutationError("An item with this title already exists in this category.");
+          return;
+        }
+        updateStoreLocal((s) => {
+          const renamed = renamePendingItem(s, itemId, title, pendingSinceIso);
+          return setPendingItemStatus(renamed, itemId, itemStatusDraft, statusDates);
+        });
+        setItemDrawerOpen(false);
+        setMutationError(null);
+        return;
+      }
+      void (async () => {
+        try {
+          const row = await patchPendingItem(token, itemId, title, pendingSinceIso);
+          setStore((prev) => ({
+            ...prev,
+            items: prev.items.map((i) =>
+              i.id === row.id
+                ? {
+                    ...i,
+                    title: row.title,
+                    categoryId: row.category_id,
+                    status: row.status,
+                    createdAt: row.created_at,
+                    ongoingAt: row.ongoing_at,
+                    completedAt: row.completed_at,
+                  }
+                : i
+            ),
+          }));
+          await handleStatusChange(itemId, itemStatusDraft, statusDates);
+          setItemDrawerOpen(false);
+          setMutationError(null);
+        } catch (err) {
+          setMutationError(err instanceof Error ? err.message : "Could not save the item.");
+        }
+      })();
+      return;
+    }
+
+    if (!itemCategoryId) return;
     if (!token) {
       if (isPendingItemTitleTakenInCategory(store, itemCategoryId, title)) {
         setMutationError("An item with this title already exists in this category.");
         return;
       }
-      updateStoreLocal((s) => addPendingItem(s, itemCategoryId, title));
+      updateStoreLocal((s) => addPendingItem(s, itemCategoryId, title, pendingSinceIso));
       setItemTitle("");
-      setItemDialogOpen(false);
+      setItemDrawerOpen(false);
       setMutationError(null);
       return;
     }
     void (async () => {
       try {
-        const row = await postPendingItem(token, itemCategoryId, title);
+        const row = await postPendingItem(token, itemCategoryId, title, pendingSinceIso);
         setStore((prev) => ({
           ...prev,
           items: [
@@ -446,11 +792,15 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
               categoryId: row.category_id,
               title: row.title,
               note: "",
+              status: row.status,
+              createdAt: row.created_at,
+              ongoingAt: row.ongoing_at,
+              completedAt: row.completed_at,
             },
           ],
         }));
         setItemTitle("");
-        setItemDialogOpen(false);
+        setItemDrawerOpen(false);
         setMutationError(null);
       } catch (err) {
         setMutationError(err instanceof Error ? err.message : "Could not create the item.");
@@ -500,59 +850,135 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
           {mutationError}
         </p>
       ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
-        <h2 className="shrink-0 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Pending work</h2>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {store.categories.length > 0 ? (
-          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 border-zinc-200 sm:border-l sm:pl-4 dark:border-zinc-700">
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAllBoardsVisible(true)}
-                className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAllBoardsVisible(true)}
+              className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+            >
+              Show all
+            </button>
+            <span className="text-zinc-300 dark:text-zinc-600" aria-hidden>
+              |
+            </span>
+            <button
+              type="button"
+              onClick={() => setAllBoardsVisible(false)}
+              className="text-xs font-medium text-zinc-600 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+            >
+              Hide all
+            </button>
+          </div>
+        ) : null}
+        {store.categories.length > 0 ? (
+          <div ref={categoryPickerRef} className="relative w-full sm:w-64">
+            <input
+              ref={categoryTriggerRef}
+              id="pending-category-combo"
+              type="text"
+              role="combobox"
+              aria-expanded={categoryDropdownOpen}
+              aria-haspopup="listbox"
+              aria-controls="pending-category-listbox"
+              autoComplete="off"
+              value={categorySearch}
+              placeholder="Categories"
+              onChange={(e) => {
+                setCategorySearch(e.target.value);
+                if (!categoryDropdownOpen) setCategoryDropdownOpen(true);
+              }}
+              onFocus={() => setCategoryDropdownOpen(true)}
+              onClick={() => setCategoryDropdownOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && categoryDropdownOpen) {
+                  e.stopPropagation();
+                  setCategoryDropdownOpen(false);
+                }
+              }}
+              className="w-full rounded-lg border border-zinc-300 bg-white py-2 pl-3 pr-9 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+            <svg
+              className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500 transition-transform dark:text-zinc-400 ${categoryDropdownOpen ? "rotate-180" : ""}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+            {categoryDropdownOpen && categoryMenuLayout ? (
+              <div
+                className="fixed z-80 flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white py-1 shadow-xl ring-1 ring-black/5 dark:border-zinc-600 dark:bg-zinc-900 dark:ring-white/10"
+                style={{
+                  top: categoryMenuLayout.top,
+                  left: categoryMenuLayout.left,
+                  width: categoryMenuLayout.width,
+                  maxHeight: categoryMenuLayout.maxHeight,
+                }}
               >
-                Show all
-              </button>
-              <span className="text-zinc-300 dark:text-zinc-600" aria-hidden>
-                |
-              </span>
-              <button
-                type="button"
-                onClick={() => setAllBoardsVisible(false)}
-                className="text-xs font-medium text-zinc-600 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-              >
-                Hide all
-              </button>
-            </div>
-            {visibleCategories.length > 0 ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-zinc-200 sm:border-l sm:pl-4 dark:border-zinc-700">
-                {visibleCategories.map((c) => (
-                  <span
-                    key={c.id}
-                    className="inline-flex max-w-full items-center gap-0.5 rounded-md bg-zinc-100 py-0.5 pl-2 pr-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                  >
-                    <span className="max-w-56 truncate">{c.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => toggleCategoryVisible(c.id)}
-                      className="shrink-0 rounded p-1 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-                      aria-label={`Hide board: ${c.name}`}
-                    >
-                      <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M6 18L18 6M6 6l12 12"
-                        />
-                      </svg>
-                    </button>
-                  </span>
-                ))}
+                <div
+                  id="pending-category-listbox"
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+                  role="listbox"
+                  aria-label="Categories — click to toggle board visibility"
+                  aria-multiselectable="true"
+                >
+                  {filteredCategoriesForPicker.length === 0 ? (
+                    <p className="px-3 py-4 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                      No categories match.
+                    </p>
+                  ) : (
+                    filteredCategoriesForPicker.map((c) => {
+                      const active = store.visibleCategoryIds.includes(c.id);
+                      return (
+                        <div
+                          key={c.id}
+                          className={[
+                            "flex w-full items-stretch border-b border-zinc-100 last:border-b-0 dark:border-zinc-700",
+                            active ? "bg-blue-100 dark:bg-blue-950/50" : "",
+                          ].join(" ")}
+                        >
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => toggleCategoryVisible(c.id)}
+                            className={[
+                              "min-w-0 flex-1 px-3 py-2.5 text-left text-sm transition-colors",
+                              active
+                                ? "font-medium text-blue-950 ring-2 ring-inset ring-blue-500/40 dark:text-blue-100 dark:ring-blue-400/50"
+                                : "text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/80",
+                            ].join(" ")}
+                          >
+                            <span className="block truncate">{c.name}</span>
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             ) : null}
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+        <label className="sr-only" htmlFor="pending-status-filter">
+          Filter by status
+        </label>
+        <select
+          id="pending-status-filter"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as PendingWorkStatus | "all")}
+          className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+        >
+          {STATUS_FILTERS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -573,136 +999,13 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
           </button>
         </div>
       </div>
-
-      {store.categories.length > 0 ? (
-        <div className="max-w-md space-y-1.5">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Search, then click a category to show its column; click again to hide. Use the × on a row to
-            remove that category (and its items).
-          </p>
-          <div ref={categoryPickerRef} className="relative w-full">
-          <button
-            ref={categoryTriggerRef}
-            type="button"
-            aria-expanded={categoryDropdownOpen}
-            aria-haspopup="listbox"
-            onClick={() => {
-              setCategoryDropdownOpen((o) => !o);
-            }}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-left text-sm text-zinc-900 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
-          >
-            <span>Categories</span>
-            <svg
-              className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform dark:text-zinc-400 ${categoryDropdownOpen ? "rotate-180" : ""}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          {categoryDropdownOpen && categoryMenuLayout ? (
-            <div
-              className="fixed z-80 flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white py-2 shadow-xl ring-1 ring-black/5 dark:border-zinc-600 dark:bg-zinc-900 dark:ring-white/10"
-              style={{
-                top: categoryMenuLayout.top,
-                left: categoryMenuLayout.left,
-                width: categoryMenuLayout.width,
-                maxHeight: categoryMenuLayout.maxHeight,
-              }}
-            >
-              <div className="shrink-0 px-2 pb-2">
-                <label htmlFor="pending-category-search" className="sr-only">
-                  Filter categories
-                </label>
-                <input
-                  id="pending-category-search"
-                  type="search"
-                  value={categorySearch}
-                  onChange={(e) => setCategorySearch(e.target.value)}
-                  placeholder="Type to filter…"
-                  autoComplete="off"
-                  autoFocus
-                  className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
-                />
-              </div>
-              <div
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-zinc-100 dark:border-zinc-700"
-                role="listbox"
-                aria-label="Categories — click to toggle board visibility"
-                aria-multiselectable="true"
-              >
-                {filteredCategoriesForPicker.length === 0 ? (
-                  <p className="px-3 py-4 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                    No categories match.
-                  </p>
-                ) : (
-                  filteredCategoriesForPicker.map((c) => {
-                    const active = store.visibleCategoryIds.includes(c.id);
-                    const itemCount = store.items.filter((it) => it.categoryId === c.id).length;
-                    return (
-                      <div
-                        key={c.id}
-                        className={[
-                          "flex w-full items-stretch border-b border-zinc-100 last:border-b-0 dark:border-zinc-700",
-                          active ? "bg-blue-100 dark:bg-blue-950/50" : "",
-                        ].join(" ")}
-                      >
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => toggleCategoryVisible(c.id)}
-                          className={[
-                            "min-w-0 flex-1 px-3 py-2.5 text-left text-sm transition-colors",
-                            active
-                              ? "font-medium text-blue-950 ring-2 ring-inset ring-blue-500/40 dark:text-blue-100 dark:ring-blue-400/50"
-                              : "text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/80",
-                          ].join(" ")}
-                        >
-                          <span className="block truncate">{c.name}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCategoryDropdownOpen(false);
-                            setRemoveCategoryConfirm({
-                              id: c.id,
-                              name: c.name,
-                              itemCount,
-                            });
-                          }}
-                          className="shrink-0 border-l border-zinc-200/80 px-2.5 py-2 text-zinc-400 hover:bg-red-50 hover:text-red-600 dark:border-zinc-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                          aria-label={`Remove category ${c.name}`}
-                        >
-                          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M6 18L18 6M6 6l12 12"
-                            />
-                          </svg>
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          ) : null}
-          </div>
-        </div>
-      ) : (
-        <p className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50/80 px-4 py-6 text-center text-sm text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900/40 dark:text-zinc-400">
+      {store.categories.length === 0 ? (
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
           {token
             ? "Add a category first, then add items. Your boards are saved to your account."
             : "Add a category first, then add items. Everything is saved in your browser."}
         </p>
-      )}
+      ) : null}
 
       {store.categories.length > 0 && visibleCategories.length === 0 ? (
         <p className="text-sm text-amber-800 dark:text-amber-200/90">
@@ -712,156 +1015,129 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
 
       {visibleCategories.length > 0 ? (
         <div className="overflow-x-auto pb-2">
-          <div className="flex min-h-[min(70vh,520px)] gap-4" style={{ width: "max-content" }}>
+          <div className="flex gap-4" style={{ width: "max-content" }}>
             {visibleCategories.map((cat) => {
-              const columnItems = itemsByCategory.get(cat.id) ?? [];
+              const allColumnItems = itemsByCategory.get(cat.id) ?? [];
+              const boardSearch = boardSearchByCategory[cat.id] ?? "";
+              const boardSearchQuery = boardSearch.trim().toLowerCase();
+              const columnItems = allColumnItems
+                .filter((it) => statusFilter === "all" || it.status === statusFilter)
+                .filter((it) => !boardSearchQuery || it.title.toLowerCase().includes(boardSearchQuery));
               return (
                 <div
                   key={cat.id}
-                  className="flex w-[min(100vw-2rem,300px)] shrink-0 flex-col rounded-xl border border-zinc-200 bg-zinc-100/80 dark:border-zinc-700 dark:bg-zinc-900/50"
+                  className="flex w-[280px] shrink-0 flex-col rounded-xl border border-zinc-200 bg-zinc-100/80 dark:border-zinc-700 dark:bg-zinc-900/50 sm:w-[300px]"
                 >
-                  <div className="flex items-start justify-between gap-2 border-b border-zinc-200 px-3 py-2.5 dark:border-zinc-700">
-                    <div className="min-w-0 flex-1">
-                      {editingBoardCategoryId === cat.id ? (
-                        <input
-                          ref={boardTitleInputRef}
-                          value={editingBoardNameDraft}
-                          onChange={(e) => setEditingBoardNameDraft(e.target.value)}
-                          onBlur={() => commitBoardRename(cat.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              commitBoardRename(cat.id);
-                            }
-                            if (e.key === "Escape") {
-                              e.preventDefault();
-                              cancelBoardRename();
-                            }
-                          }}
-                          className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm font-semibold text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
-                          aria-label="Board name"
-                        />
-                      ) : (
-                        <div className="flex min-w-0 items-center gap-0.5">
+                  <div className="flex flex-col gap-1.5 border-b border-zinc-200 px-3 py-2.5 dark:border-zinc-700">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        {editingBoardCategoryId === cat.id ? (
+                          <input
+                            ref={boardTitleInputRef}
+                            value={editingBoardNameDraft}
+                            onChange={(e) => setEditingBoardNameDraft(e.target.value)}
+                            onBlur={() => commitBoardRename(cat.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitBoardRename(cat.id);
+                              }
+                              if (e.key === "Escape") {
+                                e.preventDefault();
+                                cancelBoardRename();
+                              }
+                            }}
+                            className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm font-semibold text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                            aria-label="Board name"
+                          />
+                        ) : (
                           <h3 className="min-w-0 truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                             {cat.name}
                           </h3>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingItemId(null);
-                              setEditingBoardCategoryId(cat.id);
-                              setEditingBoardNameDraft(cat.name);
-                            }}
-                            className="shrink-0 rounded p-1 text-zinc-400 transition hover:bg-zinc-200/90 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
-                            aria-label={`Edit board name: ${cat.name}`}
-                          >
-                            <IconPencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRemoveCategoryConfirm({
-                                id: cat.id,
-                                name: cat.name,
-                                itemCount: columnItems.length,
-                              });
-                            }}
-                            className="shrink-0 rounded p-1 text-zinc-400 transition hover:bg-zinc-200/90 hover:text-red-600 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-red-400"
-                            aria-label={`Remove board: ${cat.name}`}
-                          >
-                            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M6 18L18 6M6 6l12 12"
-                              />
-                            </svg>
-                          </button>
-                        </div>
-                      )}
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {columnItems.length} {columnItems.length === 1 ? "item" : "items"}
-                      </p>
+                        )}
+                      </div>
+                      <PendingBoardMenu
+                        onEditName={() => {
+                          setEditingBoardCategoryId(cat.id);
+                          setEditingBoardNameDraft(cat.name);
+                        }}
+                        onAddItem={() => openAddItemForBoard(cat.id)}
+                        onHide={() => toggleCategoryVisible(cat.id)}
+                        onDelete={() =>
+                          setRemoveCategoryConfirm({
+                            id: cat.id,
+                            name: cat.name,
+                            itemCount: allColumnItems.length,
+                          })
+                        }
+                      />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openAddItemForBoard(cat.id)}
-                      className="shrink-0 rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-200/90 hover:text-blue-600 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-blue-400"
-                      aria-label={`Add item to ${cat.name}`}
-                    >
-                      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                      </svg>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <p className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
+                        {allColumnItems.length} {allColumnItems.length === 1 ? "item" : "items"}
+                      </p>
+                      <label className="sr-only" htmlFor={`pending-board-search-${cat.id}`}>
+                        Search items in {cat.name}
+                      </label>
+                      <input
+                        id={`pending-board-search-${cat.id}`}
+                        type="search"
+                        value={boardSearch}
+                        onChange={(e) =>
+                          setBoardSearchByCategory((prev) => ({ ...prev, [cat.id]: e.target.value }))
+                        }
+                        placeholder="Search items…"
+                        className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                      />
+                    </div>
                   </div>
-                  <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-2">
+                  <div className="flex max-h-[min(70vh,520px)] flex-col gap-2 overflow-y-auto p-2 [scrollbar-width:thin] [scrollbar-color:#a1a1aa_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-zinc-300 dark:[&::-webkit-scrollbar-thumb]:bg-zinc-600">
                     {columnItems.length === 0 ? (
                       <p className="rounded-lg border border-dashed border-zinc-300/80 px-2 py-6 text-center text-xs text-zinc-500 dark:border-zinc-600 dark:text-zinc-500">
                         No items yet
                       </p>
                     ) : (
-                      columnItems.map((it) => (
-                        <div
-                          key={it.id}
-                          className="group relative rounded-lg border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-600 dark:bg-zinc-800"
-                        >
-                          {editingItemId !== it.id ? (
-                            <div className="absolute right-2 top-2 flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingBoardCategoryId(null);
-                                  setEditingItemId(it.id);
-                                  setEditingItemTitleDraft(it.title);
-                                }}
-                                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
-                                aria-label={`Edit ${it.title}`}
-                              >
-                                <IconPencil className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setRemoveItemConfirm({ id: it.id, title: it.title })}
-                                className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-700 dark:hover:text-red-400"
-                                aria-label={`Remove ${it.title}`}
-                              >
-                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M6 18L18 6M6 6l12 12"
-                                  />
-                                </svg>
-                              </button>
+                      columnItems.map((it) => {
+                        const durationDays = computePendingDurationDays(it.ongoingAt, it.completedAt);
+                        return (
+                          <div
+                            key={it.id}
+                            className="group relative rounded-lg border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-600 dark:bg-zinc-800"
+                          >
+                            <div className="absolute right-2 top-2">
+                              <PendingItemMenu
+                                onEdit={() => openEditItem(it)}
+                                onRemove={() => setRemoveItemConfirm({ id: it.id, title: it.title })}
+                              />
                             </div>
-                          ) : null}
-                          {editingItemId === it.id ? (
-                            <input
-                              ref={itemTitleInputRef}
-                              value={editingItemTitleDraft}
-                              onChange={(e) => setEditingItemTitleDraft(e.target.value)}
-                              onBlur={() => commitItemRename(it.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  commitItemRename(it.id);
-                                }
-                                if (e.key === "Escape") {
-                                  e.preventDefault();
-                                  cancelItemRename();
-                                }
-                              }}
-                              className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm font-medium text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
-                              aria-label="Item title"
-                            />
-                          ) : (
-                            <p className="pr-16 text-sm font-medium text-zinc-900 dark:text-zinc-100">{it.title}</p>
-                          )}
-                        </div>
-                      ))
+                            <p className="whitespace-pre-wrap pr-8 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                              {it.title}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span
+                                className={[
+                                  "rounded-full px-2 py-0.5 text-xs font-medium",
+                                  it.status === "completed"
+                                    ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
+                                    : it.status === "ongoing"
+                                      ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                                      : "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300",
+                                ].join(" ")}
+                              >
+                                {STATUS_LABELS[it.status]}
+                              </span>
+                              <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                                Pending since {formatPendingDate(it.createdAt)}
+                                {it.ongoingAt ? ` · Started ${formatPendingDate(it.ongoingAt)}` : ""}
+                                {it.completedAt ? ` · Completed ${formatPendingDate(it.completedAt)}` : ""}
+                                {it.status === "completed" && durationDays !== null
+                                  ? ` · Took ${durationDays} ${durationDays === 1 ? "day" : "days"}`
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -873,15 +1149,55 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
 
       <Dialog
         isOpen={removeCategoryConfirm !== null}
-        onClose={() => setRemoveCategoryConfirm(null)}
-        title="Remove category"
+        onClose={() => {
+          setRemoveCategoryConfirm(null);
+          setDeleteCategoryPassword("");
+          setDeleteCategoryError(null);
+        }}
+        title="Delete board"
         size="sm"
       >
-        <div className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!removeCategoryConfirm) return;
+            const catId = removeCategoryConfirm.id;
+            if (!token) {
+              setRemoveCategoryConfirm(null);
+              setEditingBoardCategoryId((cur) => (cur === catId ? null : cur));
+              setRemoveItemConfirm(null);
+              updateStoreLocal((s) => removePendingCategory(s, catId));
+              return;
+            }
+            if (!deleteCategoryPassword) return;
+            setDeleteCategoryError(null);
+            setIsDeletingCategory(true);
+            void (async () => {
+              try {
+                await deletePendingCategory(token, catId, deleteCategoryPassword);
+                setRemoveCategoryConfirm(null);
+                setDeleteCategoryPassword("");
+                setEditingBoardCategoryId((cur) => (cur === catId ? null : cur));
+                setRemoveItemConfirm(null);
+                setStore((prev) => {
+                  const next = removePendingCategory(prev, catId);
+                  savePendingWorkVisibility(next.visibleCategoryIds);
+                  return next;
+                });
+                setMutationError(null);
+              } catch (err) {
+                setDeleteCategoryError(err instanceof Error ? err.message : "Could not delete the board.");
+              } finally {
+                setIsDeletingCategory(false);
+              }
+            })();
+          }}
+        >
           <p className="text-sm text-zinc-700 dark:text-zinc-300">
             {removeCategoryConfirm && removeCategoryConfirm.itemCount > 0 ? (
               <>
-                Remove board{" "}
+                Delete board{" "}
                 <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                   {removeCategoryConfirm.name}
                 </span>{" "}
@@ -890,7 +1206,7 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
               </>
             ) : (
               <>
-                Remove board{" "}
+                Delete board{" "}
                 <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                   {removeCategoryConfirm?.name ?? ""}
                 </span>
@@ -898,47 +1214,46 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
               </>
             )}
           </p>
+          {token ? (
+            <div>
+              <label htmlFor="delete-board-password" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                Enter your password to confirm
+              </label>
+              <input
+                id="delete-board-password"
+                type="password"
+                autoFocus
+                value={deleteCategoryPassword}
+                onChange={(e) => setDeleteCategoryPassword(e.target.value)}
+                placeholder="Password"
+                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+              {deleteCategoryError ? (
+                <p className="mt-2 text-sm text-red-600 dark:text-red-400">{deleteCategoryError}</p>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setRemoveCategoryConfirm(null)}
+              onClick={() => {
+                setRemoveCategoryConfirm(null);
+                setDeleteCategoryPassword("");
+                setDeleteCategoryError(null);
+              }}
               className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
             >
               Cancel
             </button>
             <button
-              type="button"
-              onClick={() => {
-                if (!removeCategoryConfirm) return;
-                const catId = removeCategoryConfirm.id;
-                setRemoveCategoryConfirm(null);
-                setEditingBoardCategoryId((cur) => (cur === catId ? null : cur));
-                setEditingItemId(null);
-                setRemoveItemConfirm(null);
-                if (!token) {
-                  updateStoreLocal((s) => removePendingCategory(s, catId));
-                  return;
-                }
-                void (async () => {
-                  try {
-                    await deletePendingCategory(token, catId);
-                    setStore((prev) => {
-                      const next = removePendingCategory(prev, catId);
-                      savePendingWorkVisibility(next.visibleCategoryIds);
-                      return next;
-                    });
-                    setMutationError(null);
-                  } catch {
-                    setMutationError("Could not remove the category.");
-                  }
-                })();
-              }}
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500"
+              type="submit"
+              disabled={Boolean(token) && (!deleteCategoryPassword || isDeletingCategory)}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-600 dark:hover:bg-red-500"
             >
-              Remove
+              {isDeletingCategory ? "Deleting…" : "Delete board"}
             </button>
           </div>
-        </div>
+        </form>
       </Dialog>
 
       <Dialog
@@ -1037,143 +1352,235 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
         </div>
       </Dialog>
 
-      <Dialog isOpen={itemDialogOpen} onClose={() => setItemDialogOpen(false)} title="New item" size="sm">
+      <RightDrawer
+        open={itemDrawerOpen}
+        onClose={() => setItemDrawerOpen(false)}
+        title={itemDrawerEditingId ? "Edit item" : "New item"}
+        width="3xl"
+      >
         <div className="space-y-4">
-          <div ref={itemCategoryComboRef}>
-            <label htmlFor="pending-item-category-combo" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Category
-            </label>
-            <div className="relative mt-1">
-              <input
-                ref={itemComboInputRef}
-                id="pending-item-category-combo"
-                role="combobox"
-                aria-expanded={itemCategoryComboOpen}
-                aria-controls="pending-item-category-listbox"
-                aria-autocomplete="list"
-                type="text"
-                autoComplete="off"
-                readOnly={!itemCategoryComboOpen}
-                value={itemCategoryComboOpen ? itemCategorySearch : selectedItemCategoryName}
-                placeholder={itemCategoryComboOpen ? "Type to filter…" : "Select a category"}
-                onChange={(e) => {
-                  if (itemCategoryComboOpen) setItemCategorySearch(e.target.value);
-                }}
-                onClick={() => {
-                  if (!itemCategoryComboOpen) {
-                    setItemCategoryComboOpen(true);
-                    setItemCategorySearch(selectedItemCategoryName);
-                  }
-                }}
-                onFocus={() => {
-                  if (!itemCategoryComboOpen) {
-                    setItemCategoryComboOpen(true);
-                    setItemCategorySearch(selectedItemCategoryName);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && itemCategoryComboOpen) {
-                    e.stopPropagation();
-                    setItemCategoryComboOpen(false);
-                    setItemCategorySearch("");
-                  }
-                }}
-                className={`w-full rounded-lg border border-zinc-300 bg-white py-2 pl-3 pr-10 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100 ${itemCategoryComboOpen ? "cursor-text" : "cursor-pointer"}`}
-              />
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label={itemCategoryComboOpen ? "Close category list" : "Open category list"}
-                className="absolute inset-y-0 right-0 flex items-center px-2 text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (itemCategoryComboOpen) {
-                    setItemCategoryComboOpen(false);
-                    setItemCategorySearch("");
-                  } else {
-                    setItemCategoryComboOpen(true);
-                    setItemCategorySearch(selectedItemCategoryName);
-                    itemComboInputRef.current?.focus();
-                  }
-                }}
-              >
-                <svg
-                  className={`h-4 w-4 transition-transform ${itemCategoryComboOpen ? "rotate-180" : ""}`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+          <div className="grid gap-4 md:grid-cols-2">
+          {itemDrawerEditingId ? (
+            <div>
+              <span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Category</span>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{selectedItemCategoryName}</p>
             </div>
-            {itemCategoryComboOpen &&
-              itemComboListLayout &&
-              typeof document !== "undefined" &&
-              createPortal(
-                <div
-                  ref={itemCategoryListPortalRef}
-                  id="pending-item-category-listbox"
-                  role="listbox"
-                  aria-label="Choose category"
-                  className="fixed z-300 overflow-y-auto rounded-lg border border-zinc-200 bg-white py-1 shadow-xl ring-1 ring-black/5 dark:border-zinc-600 dark:bg-zinc-900 dark:ring-white/10"
-                  style={{
-                    top: itemComboListLayout.top,
-                    left: itemComboListLayout.left,
-                    width: itemComboListLayout.width,
-                    maxHeight: itemComboListLayout.maxHeight,
+          ) : (
+            <div ref={itemCategoryComboRef}>
+              <label htmlFor="pending-item-category-combo" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                Category
+              </label>
+              <div className="relative mt-1">
+                <input
+                  ref={itemComboInputRef}
+                  id="pending-item-category-combo"
+                  role="combobox"
+                  aria-expanded={itemCategoryComboOpen}
+                  aria-controls="pending-item-category-listbox"
+                  aria-autocomplete="list"
+                  type="text"
+                  autoComplete="off"
+                  readOnly={!itemCategoryComboOpen}
+                  value={itemCategoryComboOpen ? itemCategorySearch : selectedItemCategoryName}
+                  placeholder={itemCategoryComboOpen ? "Type to filter…" : "Select a category"}
+                  onChange={(e) => {
+                    if (itemCategoryComboOpen) setItemCategorySearch(e.target.value);
+                  }}
+                  onClick={() => {
+                    if (!itemCategoryComboOpen) {
+                      setItemCategoryComboOpen(true);
+                      setItemCategorySearch(selectedItemCategoryName);
+                    }
+                  }}
+                  onFocus={() => {
+                    if (!itemCategoryComboOpen) {
+                      setItemCategoryComboOpen(true);
+                      setItemCategorySearch(selectedItemCategoryName);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && itemCategoryComboOpen) {
+                      e.stopPropagation();
+                      setItemCategoryComboOpen(false);
+                      setItemCategorySearch("");
+                    }
+                  }}
+                  className={`w-full rounded-lg border border-zinc-300 bg-white py-2 pl-3 pr-10 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100 ${itemCategoryComboOpen ? "cursor-text" : "cursor-pointer"}`}
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={itemCategoryComboOpen ? "Close category list" : "Open category list"}
+                  className="absolute inset-y-0 right-0 flex items-center px-2 text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    if (itemCategoryComboOpen) {
+                      setItemCategoryComboOpen(false);
+                      setItemCategorySearch("");
+                    } else {
+                      setItemCategoryComboOpen(true);
+                      setItemCategorySearch(selectedItemCategoryName);
+                      itemComboInputRef.current?.focus();
+                    }
                   }}
                 >
-                  {filteredCategoriesForItemDialog.length === 0 ? (
-                    <p className="px-3 py-3 text-center text-sm text-zinc-500 dark:text-zinc-400">No categories match.</p>
-                  ) : (
-                    filteredCategoriesForItemDialog.map((c) => {
-                      const selected = itemCategoryId === c.id;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          onClick={() => {
-                            setItemCategoryId(c.id);
-                            setItemCategoryComboOpen(false);
-                            setItemCategorySearch("");
-                          }}
-                          className={[
-                            "flex w-full border-b border-zinc-100 px-3 py-2 text-left text-sm transition-colors last:border-b-0 dark:border-zinc-700",
-                            selected
-                              ? "bg-blue-100 font-medium text-blue-950 dark:bg-blue-950/50 dark:text-blue-100"
-                              : "text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/80",
-                          ].join(" ")}
-                        >
-                          {c.name}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>,
-                document.body
-              )}
+                  <svg
+                    className={`h-4 w-4 transition-transform ${itemCategoryComboOpen ? "rotate-180" : ""}`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+              </div>
+              {itemCategoryComboOpen &&
+                itemComboListLayout &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    ref={itemCategoryListPortalRef}
+                    id="pending-item-category-listbox"
+                    role="listbox"
+                    aria-label="Choose category"
+                    className="fixed z-300 overflow-y-auto rounded-lg border border-zinc-200 bg-white py-1 shadow-xl ring-1 ring-black/5 dark:border-zinc-600 dark:bg-zinc-900 dark:ring-white/10"
+                    style={{
+                      top: itemComboListLayout.top,
+                      left: itemComboListLayout.left,
+                      width: itemComboListLayout.width,
+                      maxHeight: itemComboListLayout.maxHeight,
+                    }}
+                  >
+                    {filteredCategoriesForItemDialog.length === 0 ? (
+                      <p className="px-3 py-3 text-center text-sm text-zinc-500 dark:text-zinc-400">No categories match.</p>
+                    ) : (
+                      filteredCategoriesForItemDialog.map((c) => {
+                        const selected = itemCategoryId === c.id;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => {
+                              setItemCategoryId(c.id);
+                              setItemCategoryComboOpen(false);
+                              setItemCategorySearch("");
+                            }}
+                            className={[
+                              "flex w-full border-b border-zinc-100 px-3 py-2 text-left text-sm transition-colors last:border-b-0 dark:border-zinc-700",
+                              selected
+                                ? "bg-blue-100 font-medium text-blue-950 dark:bg-blue-950/50 dark:text-blue-100"
+                                : "text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800/80",
+                            ].join(" ")}
+                          >
+                            {c.name}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>,
+                  document.body
+                )}
+            </div>
+          )}
+            <div>
+              <label htmlFor="pending-item-pending-since" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                Pending since
+              </label>
+              <DatePicker
+                id="pending-item-pending-since"
+                selected={itemPendingSinceDraft}
+                onChange={(date: Date | null) => {
+                  if (date) setItemPendingSinceDraft(date);
+                }}
+                maxDate={itemOngoingSinceDraft ?? itemCompletedOnDraft ?? undefined}
+                dateFormat="dd/MM/yyyy"
+                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                popperClassName="react-datepicker-popper-no-backdrop"
+                popperPlacement="bottom-start"
+              />
+            </div>
           </div>
           <div>
             <label htmlFor="pending-item-title" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
               What needs doing
             </label>
-            <input
+            <textarea
               id="pending-item-title"
-              type="text"
               value={itemTitle}
               onChange={(e) => setItemTitle(e.target.value)}
               placeholder="e.g. Fix chair leg, Buy river stones"
+              rows={6}
               className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
             />
           </div>
+          {itemDrawerEditingId ? (
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="pending-item-stage" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                  Stage
+                </label>
+                <select
+                  id="pending-item-stage"
+                  value={itemStatusDraft}
+                  onChange={(e) => {
+                    const next = e.target.value as PendingWorkStatus;
+                    setItemStatusDraft(next);
+                    setItemOngoingSinceDraft((cur) => (next === "pending" ? null : cur ?? new Date()));
+                    setItemCompletedOnDraft((cur) => (next === "completed" ? cur ?? new Date() : null));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                >
+                  <option value="pending">{STATUS_LABELS.pending}</option>
+                  <option value="ongoing">{STATUS_LABELS.ongoing}</option>
+                  <option value="completed">{STATUS_LABELS.completed}</option>
+                </select>
+              </div>
+              {itemStatusDraft === "ongoing" || itemStatusDraft === "completed" ? (
+                <div className={itemStatusDraft === "completed" ? "grid gap-4 md:grid-cols-2" : ""}>
+                  <div>
+                    <label htmlFor="pending-item-ongoing-since" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                      Ongoing since
+                    </label>
+                    <DatePicker
+                      id="pending-item-ongoing-since"
+                      selected={itemOngoingSinceDraft}
+                      onChange={(date: Date | null) => setItemOngoingSinceDraft(date)}
+                      minDate={itemPendingSinceDraft}
+                      maxDate={itemCompletedOnDraft ?? undefined}
+                      dateFormat="dd/MM/yyyy"
+                      className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                      popperClassName="react-datepicker-popper-no-backdrop"
+                      popperPlacement="bottom-start"
+                    />
+                  </div>
+                  {itemStatusDraft === "completed" ? (
+                    <div>
+                      <label htmlFor="pending-item-completed-on" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                        Completed on
+                      </label>
+                      <DatePicker
+                        id="pending-item-completed-on"
+                        selected={itemCompletedOnDraft}
+                        onChange={(date: Date | null) => setItemCompletedOnDraft(date)}
+                        minDate={itemOngoingSinceDraft ?? itemPendingSinceDraft}
+                        dateFormat="dd/MM/yyyy"
+                        className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+                        popperClassName="react-datepicker-popper-no-backdrop"
+                        popperPlacement="bottom-start"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setItemDialogOpen(false)}
+              onClick={() => setItemDrawerOpen(false)}
               className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
             >
               Cancel
@@ -1188,7 +1595,7 @@ export const PendingWorkPanel = memo(function PendingWorkPanel() {
             </button>
           </div>
         </div>
-      </Dialog>
+      </RightDrawer>
     </div>
   );
 });

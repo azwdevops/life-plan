@@ -5,6 +5,8 @@ export const PENDING_WORK_STORAGE_KEY = "life_plan_pending_work";
 export const PENDING_WORK_VISIBILITY_KEY = "life_plan_pending_work_visible";
 const STORE_VERSION = 1;
 
+export type PendingWorkStatus = "pending" | "ongoing" | "completed";
+
 export interface PendingWorkCategory {
   id: string;
   name: string;
@@ -15,6 +17,24 @@ export interface PendingWorkItem {
   categoryId: string;
   title: string;
   note: string;
+  status: PendingWorkStatus;
+  createdAt: string;
+  ongoingAt: string | null;
+  completedAt: string | null;
+}
+
+/** Days between marking an item "ongoing" and "completed" (same calendar day counts as 1). Null until both are set. */
+export function computePendingDurationDays(
+  ongoingAt: string | null,
+  completedAt: string | null
+): number | null {
+  if (!ongoingAt || !completedAt) return null;
+  const start = new Date(ongoingAt);
+  const end = new Date(completedAt);
+  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const endDay = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
+  const diff = Math.round((endDay - startDay) / 86400000);
+  return diff > 0 ? diff : 1;
 }
 
 export interface PendingWorkStore {
@@ -60,12 +80,21 @@ export function loadPendingWorkStore(): PendingWorkStore {
           typeof (it as PendingWorkItem).id === "string" &&
           catIds.has(String((it as PendingWorkItem).categoryId))
       )
-      .map((it) => ({
-        id: String((it as PendingWorkItem).id),
-        categoryId: String((it as PendingWorkItem).categoryId),
-        title: String((it as PendingWorkItem).title ?? "").trim() || "Untitled",
-        note: String((it as PendingWorkItem).note ?? "").trim(),
-      }));
+      .map((it) => {
+        const raw = it as PendingWorkItem;
+        const status: PendingWorkStatus =
+          raw.status === "ongoing" || raw.status === "completed" ? raw.status : "pending";
+        return {
+          id: String(raw.id),
+          categoryId: String(raw.categoryId),
+          title: String(raw.title ?? "").trim() || "Untitled",
+          note: String(raw.note ?? "").trim(),
+          status,
+          createdAt: typeof raw.createdAt === "string" ? raw.createdAt : new Date().toISOString(),
+          ongoingAt: typeof raw.ongoingAt === "string" ? raw.ongoingAt : null,
+          completedAt: typeof raw.completedAt === "string" ? raw.completedAt : null,
+        };
+      });
     let visibleCategoryIds: string[];
     if (!Array.isArray(o.visibleCategoryIds)) {
       visibleCategoryIds = categories.length > 0 ? categories.map((c) => c.id) : [];
@@ -163,7 +192,12 @@ export function addPendingCategory(store: PendingWorkStore, name: string): Pendi
   };
 }
 
-export function addPendingItem(store: PendingWorkStore, categoryId: string, title: string): PendingWorkStore {
+export function addPendingItem(
+  store: PendingWorkStore,
+  categoryId: string,
+  title: string,
+  createdAt?: string
+): PendingWorkStore {
   const trimmedTitle = title.trim();
   if (!trimmedTitle) return store;
   if (!store.categories.some((c) => c.id === categoryId)) return store;
@@ -177,8 +211,39 @@ export function addPendingItem(store: PendingWorkStore, categoryId: string, titl
         categoryId,
         title: trimmedTitle,
         note: "",
+        status: "pending",
+        createdAt: createdAt ?? new Date().toISOString(),
+        ongoingAt: null,
+        completedAt: null,
       },
     ],
+  };
+}
+
+export function setPendingItemStatus(
+  store: PendingWorkStore,
+  itemId: string,
+  status: PendingWorkStatus,
+  dates?: { ongoingAt?: string | null; completedAt?: string | null }
+): PendingWorkStore {
+  const nowIso = new Date().toISOString();
+  return {
+    ...store,
+    items: store.items.map((i) => {
+      if (i.id !== itemId) return i;
+      if (status === "pending") {
+        return { ...i, status, ongoingAt: null, completedAt: null };
+      }
+      if (status === "ongoing") {
+        return { ...i, status, ongoingAt: dates?.ongoingAt ?? i.ongoingAt ?? nowIso, completedAt: null };
+      }
+      return {
+        ...i,
+        status,
+        ongoingAt: dates?.ongoingAt ?? i.ongoingAt ?? nowIso,
+        completedAt: dates?.completedAt ?? i.completedAt ?? nowIso,
+      };
+    }),
   };
 }
 
@@ -209,12 +274,19 @@ export function renamePendingCategory(store: PendingWorkStore, categoryId: strin
   };
 }
 
-export function renamePendingItem(store: PendingWorkStore, itemId: string, title: string): PendingWorkStore {
+export function renamePendingItem(
+  store: PendingWorkStore,
+  itemId: string,
+  title: string,
+  createdAt?: string
+): PendingWorkStore {
   const trimmed = title.trim();
   if (!trimmed) return store;
   return {
     ...store,
-    items: store.items.map((i) => (i.id === itemId ? { ...i, title: trimmed } : i)),
+    items: store.items.map((i) =>
+      i.id === itemId ? { ...i, title: trimmed, ...(createdAt ? { createdAt } : {}) } : i
+    ),
   };
 }
 

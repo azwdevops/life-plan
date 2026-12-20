@@ -1,15 +1,30 @@
 import { handleApiResponse } from "../api-utils";
-import { resolveVisibleCategoryIds, type PendingWorkStore } from "../pending-work-storage";
+import {
+  resolveVisibleCategoryIds,
+  type PendingWorkStatus,
+  type PendingWorkStore,
+} from "../pending-work-storage";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 if (!API_BASE_URL) {
   throw new Error("NEXT_PUBLIC_API_URL environment variable is required");
 }
 
+export interface PendingWorkItemApi {
+  id: string;
+  category_id: string;
+  title: string;
+  status: PendingWorkStatus;
+  created_at: string;
+  ongoing_at: string | null;
+  completed_at: string | null;
+  duration_days: number | null;
+}
+
 export interface PendingWorkDataApi {
   v: number;
   categories: Array<{ id: string; name: string }>;
-  items: Array<{ id: string; category_id: string; title: string }>;
+  items: PendingWorkItemApi[];
 }
 
 export function mapPendingWorkApiToStore(data: PendingWorkDataApi): PendingWorkStore {
@@ -19,6 +34,10 @@ export function mapPendingWorkApiToStore(data: PendingWorkDataApi): PendingWorkS
     categoryId: it.category_id,
     title: it.title,
     note: "",
+    status: it.status,
+    createdAt: it.created_at,
+    ongoingAt: it.ongoing_at,
+    completedAt: it.completed_at,
   }));
   const categoryIds = categories.map((c) => c.id);
   return {
@@ -101,31 +120,37 @@ export async function patchPendingCategory(
   return (await response.json()) as { id: string; name: string };
 }
 
-export async function deletePendingCategory(token: string, categoryClientId: string): Promise<void> {
+export async function deletePendingCategory(
+  token: string,
+  categoryClientId: string,
+  password: string
+): Promise<void> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/pending-work/categories/${encodeURIComponent(categoryClientId)}`,
     {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authJsonHeaders(token),
+      body: JSON.stringify({ password }),
     }
   );
   if (handleApiResponse(response)) {
     throw new Error("Unauthorized");
   }
   if (!response.ok) {
-    throw new Error("Failed to remove category");
+    throw new Error(await pendingWorkErrorMessage(response, "Failed to remove category"));
   }
 }
 
 export async function postPendingItem(
   token: string,
   categoryId: string,
-  title: string
-): Promise<{ id: string; category_id: string; title: string }> {
+  title: string,
+  createdAt?: string
+): Promise<PendingWorkItemApi> {
   const response = await fetch(`${API_BASE_URL}/api/v1/pending-work/items`, {
     method: "POST",
     headers: authJsonHeaders(token),
-    body: JSON.stringify({ category_id: categoryId, title }),
+    body: JSON.stringify({ category_id: categoryId, title, created_at: createdAt }),
   });
   if (handleApiResponse(response)) {
     throw new Error("Unauthorized");
@@ -133,20 +158,21 @@ export async function postPendingItem(
   if (!response.ok) {
     throw new Error(await pendingWorkErrorMessage(response, "Failed to create item"));
   }
-  return (await response.json()) as { id: string; category_id: string; title: string };
+  return (await response.json()) as PendingWorkItemApi;
 }
 
 export async function patchPendingItem(
   token: string,
   itemClientId: string,
-  title: string
-): Promise<{ id: string; category_id: string; title: string }> {
+  title: string,
+  createdAt?: string
+): Promise<PendingWorkItemApi> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/pending-work/items/${encodeURIComponent(itemClientId)}`,
     {
       method: "PATCH",
       headers: authJsonHeaders(token),
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, created_at: createdAt }),
     }
   );
   if (handleApiResponse(response)) {
@@ -155,7 +181,34 @@ export async function patchPendingItem(
   if (!response.ok) {
     throw new Error(await pendingWorkErrorMessage(response, "Failed to rename item"));
   }
-  return (await response.json()) as { id: string; category_id: string; title: string };
+  return (await response.json()) as PendingWorkItemApi;
+}
+
+export async function patchPendingItemStatus(
+  token: string,
+  itemClientId: string,
+  itemStatus: PendingWorkStatus,
+  dates?: { ongoingAt?: string; completedAt?: string }
+): Promise<PendingWorkItemApi> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/pending-work/items/${encodeURIComponent(itemClientId)}/status`,
+    {
+      method: "PATCH",
+      headers: authJsonHeaders(token),
+      body: JSON.stringify({
+        status: itemStatus,
+        ongoing_at: dates?.ongoingAt,
+        completed_at: dates?.completedAt,
+      }),
+    }
+  );
+  if (handleApiResponse(response)) {
+    throw new Error("Unauthorized");
+  }
+  if (!response.ok) {
+    throw new Error(await pendingWorkErrorMessage(response, "Failed to update status"));
+  }
+  return (await response.json()) as PendingWorkItemApi;
 }
 
 export async function deletePendingItem(token: string, itemClientId: string): Promise<void> {

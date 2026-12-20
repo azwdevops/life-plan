@@ -47,6 +47,9 @@ class PendingWorkItem(Base):
         index=True,
     )
     title = Column(String(512), nullable=False)
+    status = Column(String(16), nullable=False, server_default="pending")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    ongoing_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
 
     category = relationship("PendingWorkCategory", back_populates="items")

@@ -1,4 +1,6 @@
 import uuid
+from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func
@@ -6,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from api.v1.endpoints.auth import get_current_user
 from core.database import get_db
+from core.security import verify_password
 from models.pending_work import (
     PendingWorkCategory as PendingWorkCategoryModel,
     PendingWorkItem as PendingWorkItemModel,
@@ -14,11 +17,13 @@ from models.user import User
 from schemas.pending_work import (
     PendingWorkCategoryCreate,
     PendingWorkCategoryCreateResponse,
+    PendingWorkCategoryDeleteRequest,
     PendingWorkCategoryOut,
     PendingWorkCategoryPatch,
     PendingWorkItemCreate,
     PendingWorkItemOut,
     PendingWorkItemPatch,
+    PendingWorkItemStatusPatch,
     PendingWorkStoreOut,
 )
 
@@ -29,12 +34,24 @@ def _cat_client_id(row: PendingWorkCategoryModel) -> str:
     return row.client_id[:64]
 
 
+def _duration_days(ongoing_at: Optional[datetime], completed_at: Optional[datetime]) -> Optional[int]:
+    if not ongoing_at or not completed_at:
+        return None
+    diff = (completed_at.date() - ongoing_at.date()).days
+    return diff if diff > 0 else 1
+
+
 def _item_to_out(row: PendingWorkItemModel) -> PendingWorkItemOut:
     cid = row.category.client_id if row.category else ""
     return PendingWorkItemOut(
         id=row.client_id[:64],
         category_id=cid[:64],
         title=row.title,
+        status=row.status,
+        created_at=row.created_at,
+        ongoing_at=row.ongoing_at,
+        completed_at=row.completed_at,
+        duration_days=_duration_days(row.ongoing_at, row.completed_at),
     )
 
 
@@ -200,9 +217,13 @@ async def patch_pending_category(
 @router.delete("/categories/{client_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_pending_category(
     client_id: str,
+    payload: PendingWorkCategoryDeleteRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if not verify_password(payload.password, current_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Incorrect password")
+
     row = _get_category_for_user(db, current_user.id, client_id)
     db.delete(row)
     db.commit()
@@ -226,12 +247,15 @@ async def create_pending_item(
             detail="An item with this title already exists in this category",
         )
     item_cid = str(uuid.uuid4())[:64]
-    item_row = PendingWorkItemModel(
+    item_kwargs = dict(
         user_id=current_user.id,
         client_id=item_cid,
         category_id=cat.id,
         title=title[:512],
     )
+    if body.created_at is not None:
+        item_kwargs["created_at"] = body.created_at
+    item_row = PendingWorkItemModel(**item_kwargs)
     db.add(item_row)
     db.commit()
     db.refresh(item_row)
@@ -258,6 +282,60 @@ async def patch_pending_item(
             detail="An item with this title already exists in this category",
         )
     row.title = title[:512]
+    if body.created_at is not None:
+        if row.ongoing_at is not None and body.created_at.date() > row.ongoing_at.date():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Pending date cannot be after the ongoing date",
+            )
+        if row.completed_at is not None and body.created_at.date() > row.completed_at.date():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Pending date cannot be after the completed date",
+            )
+        row.created_at = body.created_at
+    db.commit()
+    db.refresh(row, ["category"])
+    return _item_to_out(row)
+
+
+@router.patch("/items/{client_id}/status", response_model=PendingWorkItemOut)
+async def patch_pending_item_status(
+    client_id: str,
+    body: PendingWorkItemStatusPatch,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = _get_item_for_user(db, current_user.id, client_id)
+    now = datetime.now(timezone.utc)
+    if body.status == "pending":
+        row.ongoing_at = None
+        row.completed_at = None
+    elif body.status == "ongoing":
+        next_ongoing = body.ongoing_at or row.ongoing_at or now
+        if next_ongoing.date() < row.created_at.date():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ongoing date cannot be before the pending date",
+            )
+        row.ongoing_at = next_ongoing
+        row.completed_at = None
+    elif body.status == "completed":
+        next_ongoing = body.ongoing_at or row.ongoing_at or now
+        if next_ongoing.date() < row.created_at.date():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ongoing date cannot be before the pending date",
+            )
+        next_completed = body.completed_at or row.completed_at or now
+        if next_completed.date() < next_ongoing.date():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Completed date cannot be before the ongoing date",
+            )
+        row.ongoing_at = next_ongoing
+        row.completed_at = next_completed
+    row.status = body.status
     db.commit()
     db.refresh(row, ["category"])
     return _item_to_out(row)
