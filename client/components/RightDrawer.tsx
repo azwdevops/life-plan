@@ -10,6 +10,8 @@ interface RightDrawerProps {
   title: ReactNode;
   /** Extra controls shown in the header, between the title and the close button (e.g. a search input, an "Add" button). */
   actions?: ReactNode;
+  /** Optional full-width row below the title/actions row, still inside the non-scrolling header (e.g. search inputs + a table header that must align with the body below). Padded to match the body's own horizontal padding. */
+  subHeader?: ReactNode;
   children: ReactNode;
   /** @default "4xl" */
   width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "6xl" | "full";
@@ -48,6 +50,7 @@ export function RightDrawer({
   onClose,
   title,
   actions,
+  subHeader,
   children,
   width = "4xl",
   stackLevel = 0,
@@ -95,41 +98,44 @@ export function RightDrawer({
         }`}
         style={{ zIndex: zPanel }}
       >
-        <div className="flex shrink-0 items-center gap-3 border-b border-zinc-200 px-4 py-2 dark:border-zinc-800">
-          <h2
-            className={`min-w-0 shrink truncate text-base font-semibold text-zinc-900 dark:text-zinc-100 ${
-              actions ? "max-w-[45%]" : ""
-            }`}
-            title={typeof title === "string" ? title : undefined}
-          >
-            {title}
-          </h2>
-          {actions ? (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {actions}
-            </div>
-          ) : null}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="ml-auto shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-          >
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              viewBox="0 0 24 24"
-              aria-hidden
+        <div className="flex shrink-0 flex-col border-b border-zinc-200 dark:border-zinc-800">
+          <div className="flex items-start gap-3 px-4 py-2">
+            <h2
+              className={`min-w-0 shrink truncate pt-1.5 text-base font-semibold text-zinc-900 dark:text-zinc-100 ${
+                actions ? "max-w-[45%]" : ""
+              }`}
+              title={typeof title === "string" ? title : undefined}
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
+              {title}
+            </h2>
+            {actions ? (
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {actions}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="ml-auto shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              <svg
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                aria-hidden
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M6 18L18 6M6 6l12 12"
+                />
+              </svg>
+            </button>
+          </div>
+          {subHeader ? <div className="px-3 pb-2">{subHeader}</div> : null}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div>
       </aside>

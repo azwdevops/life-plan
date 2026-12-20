@@ -26,7 +26,11 @@ import {
   type LedgerBreakdownRow,
   type ItemBreakdownRow,
 } from "@/components/finance/LedgerBreakdownList";
-import { ComparativeBreakdownTable, type ComparativeColumn } from "@/components/finance/ComparativeBreakdownTable";
+import {
+  ComparativeBreakdownTable,
+  ComparativeHeaderRow,
+  type ComparativeColumn,
+} from "@/components/finance/ComparativeBreakdownTable";
 import { getTransactions, type TransactionWithItems } from "@/lib/api/transactions";
 import {
   useRecentTransactionsCount,
@@ -200,6 +204,24 @@ export default function DashboardPage() {
   const [breakdownError, setBreakdownError] = useState<string | null>(null);
   const cashInSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cashOutSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const compareHeaderScrollRef = useRef<HTMLDivElement | null>(null);
+  const compareBodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const compareScrollSyncingRef = useRef(false);
+
+  const handleCompareHeaderScroll = () => {
+    if (compareScrollSyncingRef.current) return;
+    if (!compareHeaderScrollRef.current || !compareBodyScrollRef.current) return;
+    compareScrollSyncingRef.current = true;
+    compareBodyScrollRef.current.scrollLeft = compareHeaderScrollRef.current.scrollLeft;
+    compareScrollSyncingRef.current = false;
+  };
+  const handleCompareBodyScroll = () => {
+    if (compareScrollSyncingRef.current) return;
+    if (!compareHeaderScrollRef.current || !compareBodyScrollRef.current) return;
+    compareScrollSyncingRef.current = true;
+    compareHeaderScrollRef.current.scrollLeft = compareBodyScrollRef.current.scrollLeft;
+    compareScrollSyncingRef.current = false;
+  };
 
   const handleCashInSearchChange = (value: string) => {
     setCashInSearchInput(value);
@@ -1124,6 +1146,33 @@ export default function DashboardPage() {
               </button>
           </div>
         }
+        subHeader={
+          breakdownCompareEnabled && breakdownDisplayData?.mode === "compare" ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="search"
+                  value={cashInSearchInput}
+                  onChange={(e) => handleCashInSearchChange(e.target.value)}
+                  placeholder="Search cash in..."
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:flex-1"
+                />
+                <input
+                  type="search"
+                  value={cashOutSearchInput}
+                  onChange={(e) => handleCashOutSearchChange(e.target.value)}
+                  placeholder="Search cash out..."
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:flex-1"
+                />
+              </div>
+              <ComparativeHeaderRow
+                monthLabels={compareCashInColumns.map((c) => c.label)}
+                scrollRef={compareHeaderScrollRef}
+                onScroll={handleCompareHeaderScroll}
+              />
+            </div>
+          ) : null
+        }
       >
         {breakdownError && (
           <p className="mb-4 text-sm text-red-600 dark:text-red-400">{breakdownError}</p>
@@ -1134,35 +1183,23 @@ export default function DashboardPage() {
             Click Refresh to load comparatives.
           </p>
         ) : breakdownDisplayData?.mode === "compare" ? (
-          <div className="flex flex-col gap-8">
-            <div>
-              <h3 className="mb-3 text-sm font-semibold text-green-700 dark:text-green-400">
-                Cash In
-              </h3>
-              <input
-                type="search"
-                value={cashInSearchInput}
-                onChange={(e) => handleCashInSearchChange(e.target.value)}
-                placeholder="Search cash in..."
-                className="mb-3 w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-              />
-              <ComparativeBreakdownTable columns={compareCashInColumns} formatValue={formatAmount} />
-            </div>
-
-            <div>
-              <h3 className="mb-3 text-sm font-semibold text-red-700 dark:text-red-400">
-                Cash Out
-              </h3>
-              <input
-                type="search"
-                value={cashOutSearchInput}
-                onChange={(e) => handleCashOutSearchChange(e.target.value)}
-                placeholder="Search cash out..."
-                className="mb-3 w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-              />
-              <ComparativeBreakdownTable columns={compareCashOutColumns} formatValue={formatAmount} />
-            </div>
-          </div>
+          <ComparativeBreakdownTable
+            sections={[
+              {
+                title: "Cash In",
+                titleClassName: "text-green-700 dark:text-green-400",
+                columns: compareCashInColumns,
+              },
+              {
+                title: "Cash Out",
+                titleClassName: "text-red-700 dark:text-red-400",
+                columns: compareCashOutColumns,
+              },
+            ]}
+            formatValue={formatAmount}
+            scrollRef={compareBodyScrollRef}
+            onScroll={handleCompareBodyScroll}
+          />
         ) : (
           <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
             <h3 className="whitespace-nowrap text-sm font-semibold text-green-700 dark:text-green-400">
