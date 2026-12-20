@@ -12,7 +12,7 @@ interface RightDrawerProps {
   actions?: ReactNode;
   children: ReactNode;
   /** @default "4xl" */
-  width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full";
+  width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "6xl" | "full";
   /** Set to 1+ when this drawer can open on top of another already-open drawer, so z-index and Escape-to-close stack correctly. @default 0 */
   stackLevel?: number;
 }
@@ -26,6 +26,7 @@ const WIDTH_CLASSES: Record<NonNullable<RightDrawerProps["width"]>, string> = {
   "3xl": "max-w-4xl",
   "4xl": "max-w-5xl",
   "5xl": "max-w-6xl",
+  "6xl": "max-w-7xl",
   full: "",
 };
 

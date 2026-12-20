@@ -85,11 +85,15 @@ export async function getTransactions(
   transaction_type?: TransactionType,
   limit: number = 100,
   offset: number = 0,
-  parentGroupName?: string
+  parentGroupName?: string,
+  dateFrom?: Date,
+  dateTo?: Date
 ): Promise<TransactionWithItems[]> {
   const params = new URLSearchParams();
   if (transaction_type) params.append("transaction_type", transaction_type);
   if (parentGroupName) params.append("parent_group_name", parentGroupName);
+  if (dateFrom) params.append("date_from", dateFrom.toISOString());
+  if (dateTo) params.append("date_to", dateTo.toISOString());
   params.append("limit", limit.toString());
   params.append("offset", offset.toString());
 

@@ -104,6 +104,100 @@ export function buildLedgerBreakdown<
   return { rows, itemsByLedgerId };
 }
 
+export type ItemBreakdownRow = {
+  key: string;
+  name: string;
+  value: number;
+  percentage: number;
+};
+
+/** Same filtering as buildLedgerBreakdown, but flattened to one row per item
+ * (across all matching ledgers) instead of grouped by ledger - used by the
+ * "Items" view toggle. */
+export function buildItemBreakdown<
+  T extends {
+    items?: {
+      entry_type: string;
+      ledger_id: number;
+      item_id: number | null;
+      amount: number | string;
+    }[];
+  }
+>(
+  transactions: T[],
+  ledgerIds: Set<number>,
+  ledgerItems: { id: number; name: string }[],
+  entryType: "DEBIT" | "CREDIT" = "DEBIT"
+): ItemBreakdownRow[] {
+  const itemTotals = new Map<string, { name: string; value: number }>();
+
+  transactions.forEach((transaction) => {
+    (transaction.items ?? []).forEach((item) => {
+      if (item.entry_type !== entryType || !ledgerIds.has(item.ledger_id)) return;
+      const amount =
+        typeof item.amount === "string" ? parseFloat(item.amount) : Number(item.amount) || 0;
+      if (amount <= 0) return;
+
+      const itemKey = item.item_id != null ? String(item.item_id) : "none";
+      const itemName =
+        item.item_id != null
+          ? ledgerItems.find((li) => li.id === item.item_id)?.name ?? `Unknown item (ID: ${item.item_id})`
+          : "No item";
+      const existing = itemTotals.get(itemKey);
+      if (existing) existing.value += amount;
+      else itemTotals.set(itemKey, { name: itemName, value: amount });
+    });
+  });
+
+  const total = Array.from(itemTotals.values()).reduce((sum, v) => sum + v.value, 0);
+
+  return Array.from(itemTotals.entries())
+    .map(([key, v]) => ({
+      key,
+      name: v.name,
+      value: Number(v.value.toFixed(2)),
+      percentage: total > 0 ? (v.value / total) * 100 : 0,
+    }))
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Flat row-per-item breakdown, same bar styling as LedgerBreakdownList but
+ * with no expand/collapse since items are already the leaf. */
+export function FlatBreakdownList({
+  rows,
+  formatValue,
+}: {
+  rows: ItemBreakdownRow[];
+  formatValue: (value: number) => string;
+}) {
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {rows.map((row, index) => {
+        const pct = Math.max(Math.min(row.percentage, 100), 3);
+        const color = LEDGER_BREAKDOWN_COLORS[index % LEDGER_BREAKDOWN_COLORS.length];
+        return (
+          <li
+            key={row.key}
+            className="relative flex items-center gap-2 overflow-hidden rounded-lg border border-zinc-200 px-3 py-2 text-left text-sm dark:border-zinc-700"
+          >
+            <div
+              className="absolute inset-y-0 left-0"
+              style={{ width: `${pct}%`, backgroundColor: color }}
+            />
+            <span className="relative flex min-w-0 flex-1 items-center justify-between gap-2">
+              <span className="truncate font-bold text-zinc-900 dark:text-white">{row.name}</span>
+              <span className="shrink-0 font-mono text-xs font-bold text-zinc-800 dark:text-zinc-100">
+                {formatValue(row.value)} ·{" "}
+                <span style={{ color }}>{row.percentage.toFixed(1)}%</span>
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Horizontal color-bar breakdown, each row expandable to show the items
  * that make it up - same pattern used for time-tracking category/project
  * breakdowns. */
