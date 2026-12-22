@@ -11,7 +11,7 @@ import { HeaderWithdrawalBank } from "@/components/HeaderWithdrawalBank";
 import { HeaderDailyProductiveList } from "@/components/HeaderDailyProductiveList";
 import { ChannelsDrawer } from "@/components/music-business/ChannelsDrawer";
 import { LinkedInPagesDrawer } from "@/components/music-business/LinkedInPagesDrawer";
-import { BookIdeasDrawer } from "@/components/azw-books/BookIdeasDrawer";
+import { IdeasDrawer } from "@/components/ideas/IdeasDrawer";
 import { PostExpenseDrawer } from "@/components/money-flow/PostExpenseDrawer";
 import { QuickTrackerDrawer, QuickTrackerTriggerIcon } from "@/components/QuickTrackerDrawer";
 import { usePageHeaderActionsValue, usePageHeaderExtraValue, usePageHeaderMenuExtraValue, type PageHeaderAction } from "@/contexts/PageHeaderActionsContext";
@@ -171,7 +171,7 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
   const { canInstall, promptInstall } = usePwaInstall();
   const [channelsDrawerOpen, setChannelsDrawerOpen] = useState(false);
   const [linkedInDrawerOpen, setLinkedInDrawerOpen] = useState(false);
-  const [bookIdeasDrawerOpen, setBookIdeasDrawerOpen] = useState(false);
+  const [ideasDrawerOpen, setIdeasDrawerOpen] = useState(false);
   const [postExpenseDrawerOpen, setPostExpenseDrawerOpen] = useState(false);
   const [quickTrackerDrawerOpen, setQuickTrackerDrawerOpen] = useState(false);
   const [isAppSwitcherOpen, setIsAppSwitcherOpen] = useState(false);
@@ -198,7 +198,7 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
       : []),
     { label: "View channels", onClick: () => setChannelsDrawerOpen(true), icon: <span aria-hidden>📺</span> },
     { label: "View LinkedIn pages", onClick: () => setLinkedInDrawerOpen(true), icon: <span aria-hidden>💼</span> },
-    { label: "View Book Ideas", onClick: () => setBookIdeasDrawerOpen(true), icon: <span aria-hidden>💡</span> },
+    { label: "View Ideas", onClick: () => setIdeasDrawerOpen(true), icon: <span aria-hidden>💡</span> },
     { label: "Post Expense", onClick: () => setPostExpenseDrawerOpen(true), icon: <span aria-hidden>🧾</span> },
   ].sort((a, b) => a.label.localeCompare(b.label));
 
@@ -433,7 +433,7 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
     </header>
     <ChannelsDrawer open={channelsDrawerOpen} onClose={() => setChannelsDrawerOpen(false)} />
     <LinkedInPagesDrawer open={linkedInDrawerOpen} onClose={() => setLinkedInDrawerOpen(false)} />
-    <BookIdeasDrawer open={bookIdeasDrawerOpen} onClose={() => setBookIdeasDrawerOpen(false)} />
+    <IdeasDrawer open={ideasDrawerOpen} onClose={() => setIdeasDrawerOpen(false)} />
     <PostExpenseDrawer open={postExpenseDrawerOpen} onClose={() => setPostExpenseDrawerOpen(false)} />
     <QuickTrackerDrawer open={quickTrackerDrawerOpen} onClose={() => setQuickTrackerDrawerOpen(false)} />
     </>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import moment from "moment";
 import { Dialog } from "@/components/Dialog";
 import { RightDrawer } from "@/components/RightDrawer";
@@ -45,6 +45,18 @@ function IconPlay({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
       <path d="M8 5v14l11-7L8 5z" />
+    </svg>
+  );
+}
+
+function IconRefresh({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 4v5h5M20 20v-5h-5M4.5 9a7.5 7.5 0 0113-4.5L20 7M19.5 15a7.5 7.5 0 01-13 4.5L4 17"
+      />
     </svg>
   );
 }
@@ -407,22 +419,29 @@ export function QuickTrackerDrawer({
   onClose: () => void;
 }) {
   const { token } = useAuth();
-  const queryClient = useQueryClient();
   const [tab, setTab] = useState<"tracking" | "low-energy">("tracking");
   const [search, setSearch] = useState("");
+  // Fetching is manual (via the refresh icon) after the first load - these
+  // queries never auto-refetch just because the drawer re-opens or the tab
+  // is switched back to.
+  const entriesFetchedRef = useRef(false);
+  const lowEnergyFetchedRef = useRef(false);
   const entriesQuery = useQuery({
     queryKey: ["quick-tracker-recent-entries"],
     queryFn: () => listRecentTimeEntries(token!, 2000),
-    enabled: open && tab === "tracking" && !!token,
+    enabled: false,
   });
   const entries = entriesQuery.data ?? [];
 
   const lowEnergyQuery = useQuery({
     queryKey: ["low-energy-items", token],
     queryFn: () => fetchLowEnergyItems(token!),
-    enabled: open && tab === "low-energy" && !!token,
+    enabled: false,
   });
-  const lowEnergyItems = lowEnergyQuery.data ?? [];
+  const lowEnergyItems = useMemo(
+    () => (lowEnergyQuery.data ?? []).slice().sort((a, b) => a.text.localeCompare(b.text)),
+    [lowEnergyQuery.data]
+  );
   const [lowEnergyAddOpen, setLowEnergyAddOpen] = useState(false);
   const [newLowEnergyText, setNewLowEnergyText] = useState("");
   const [lowEnergyError, setLowEnergyError] = useState<string | null>(null);
@@ -444,8 +463,34 @@ export function QuickTrackerDrawer({
     }
   }, [open]);
 
-  const invalidateLowEnergy = () =>
-    queryClient.invalidateQueries({ queryKey: ["low-energy-items", token] });
+  // Load each tab's data lazily, once ever - not on every open/tab-switch.
+  // Afterwards it's only refetched via the manual refresh icon.
+  useEffect(() => {
+    if (!open || !token) return;
+    if (tab === "tracking" && !entriesFetchedRef.current) {
+      entriesFetchedRef.current = true;
+      void entriesQuery.refetch();
+    }
+    if (tab === "low-energy" && !lowEnergyFetchedRef.current) {
+      lowEnergyFetchedRef.current = true;
+      void lowEnergyQuery.refetch();
+    }
+    // entriesQuery/lowEnergyQuery intentionally excluded - refetch is stable
+    // enough for this one-shot-per-tab trigger, and including them would
+    // re-run this effect on every fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, tab, token]);
+
+  const handleManualRefresh = () => {
+    if (tab === "tracking") void entriesQuery.refetch();
+    else void lowEnergyQuery.refetch();
+  };
+  const isRefreshing = tab === "tracking" ? entriesQuery.isFetching : lowEnergyQuery.isFetching;
+
+  // A plain `invalidateQueries` wouldn't refetch this - it's permanently
+  // `enabled: false` now, so only an explicit refetch() (here, or from the
+  // manual refresh icon) ever re-fetches it.
+  const invalidateLowEnergy = () => lowEnergyQuery.refetch();
 
   const handleAddLowEnergyItem = () => {
     const text = newLowEnergyText.trim();
@@ -524,6 +569,16 @@ export function QuickTrackerDrawer({
             aria-label="Search"
             className="min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
           />
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            aria-label="Refresh"
+            title="Refresh"
+            className="shrink-0 rounded-md border border-zinc-300 bg-white p-1.5 text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <IconRefresh className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+          </button>
           <div className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-600">
             <button
               type="button"
