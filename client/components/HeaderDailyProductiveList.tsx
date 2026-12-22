@@ -213,7 +213,6 @@ export function HeaderDailyProductiveList() {
     queryKey: ["daily-productive-items", token, todayIso],
     queryFn: () => fetchDailyProductiveItems(token as string, todayIso),
     enabled: Boolean(token) && isAuthenticated,
-    refetchInterval: 60_000,
   });
 
   const listQuery = useQuery({

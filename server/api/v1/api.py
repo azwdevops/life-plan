@@ -23,6 +23,7 @@ from api.v1.endpoints import (
     productivity_blog,
     ai_schedule,
     pending_work,
+    low_energy_items,
     discipline,
     daily_productive_items,
     user_api_credentials,
@@ -85,6 +86,11 @@ api_router.include_router(
     pending_work.router,
     prefix="/pending-work",
     tags=["pending-work"],
+)
+api_router.include_router(
+    low_energy_items.router,
+    prefix="/low-energy-items",
+    tags=["low-energy-items"],
 )
 api_router.include_router(
     discipline.router,

@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import moment from "moment";
+import { Dialog } from "@/components/Dialog";
 import { RightDrawer } from "@/components/RightDrawer";
 import { useAuth } from "@/lib/hooks/use-auth";
 import {
@@ -13,6 +14,13 @@ import {
 } from "@/lib/time-tracker-storage";
 import { emitTrackerPreset } from "@/lib/time-tracker-preset-bridge";
 import { listRecentTimeEntries } from "@/lib/api/time-entries";
+import {
+  deleteLowEnergyItem,
+  fetchLowEnergyItems,
+  patchLowEnergyItem,
+  postLowEnergyItem,
+  type LowEnergyItemApi,
+} from "@/lib/api/low-energy-items";
 
 function IconFolder({ className }: { className?: string }) {
   return (
@@ -228,6 +236,169 @@ function GroupRow({ g, onResume }: { g: SubjectGroup; onResume: (g: SubjectGroup
   );
 }
 
+function LowEnergyRowMenu({
+  onEdit,
+  onDeleteClick,
+}: {
+  onEdit: () => void;
+  onDeleteClick: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [menuFixed, setMenuFixed] = useState<{ top: number; right: number } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  const updateMenuPosition = useCallback(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const gapBelowButton = 4;
+    // Matches biz-poa's DropdownMenu `offset={{x,y}}` convention; small nudge
+    // since this trigger is a small icon button inside a bordered list row.
+    const offset = { x: -16, y: -44 };
+    setMenuFixed({
+      top: r.bottom + gapBelowButton + offset.y,
+      right: window.innerWidth - r.right - offset.x,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuFixed(null);
+      return;
+    }
+    updateMenuPosition();
+    const onScrollOrResize = () => updateMenuPosition();
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [open, updateMenuPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  return (
+    <div className="flex justify-end" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="More actions"
+        onClick={() => setOpen((o) => !o)}
+        className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+      >
+        <svg className="h-5 w-5" viewBox="0 0 17 17" fill="currentColor" aria-hidden>
+          <path d="M16 2v2h-11v-2h11zM5 9h11v-2h-11v2zM5 14h11v-2h-11v2zM2 2c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 7c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 12c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1z" />
+        </svg>
+      </button>
+      {open && menuFixed ? (
+        <ul
+          className="fixed z-[70] min-w-32 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
+          style={{ top: menuFixed.top, right: menuFixed.right }}
+          role="menu"
+        >
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              onClick={() => {
+                setOpen(false);
+                onEdit();
+              }}
+            >
+              Edit
+            </button>
+          </li>
+          <li role="none">
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+              onClick={() => {
+                setOpen(false);
+                onDeleteClick();
+              }}
+            >
+              Delete
+            </button>
+          </li>
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function LowEnergyRow({
+  item,
+  isEditing,
+  editDraft,
+  onEditDraftChange,
+  onStartEdit,
+  onSaveEdit,
+  onCancelEdit,
+  onDelete,
+}: {
+  item: LowEnergyItemApi;
+  isEditing: boolean;
+  editDraft: string;
+  onEditDraftChange: (value: string) => void;
+  onStartEdit: () => void;
+  onSaveEdit: () => void;
+  onCancelEdit: () => void;
+  onDelete: () => void;
+}) {
+  if (isEditing) {
+    return (
+      <li className="flex min-w-0 items-center gap-2 border-t border-zinc-200 px-3 py-2 first:border-t-0 dark:border-zinc-800">
+        <input
+          type="text"
+          autoFocus
+          value={editDraft}
+          onChange={(e) => onEditDraftChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onSaveEdit();
+            if (e.key === "Escape") onCancelEdit();
+          }}
+          className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+        />
+        <button
+          type="button"
+          onClick={onSaveEdit}
+          className="shrink-0 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          onClick={onCancelEdit}
+          className="shrink-0 rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-600 dark:text-zinc-200"
+        >
+          Cancel
+        </button>
+      </li>
+    );
+  }
+  return (
+    <li className="flex min-w-0 items-center gap-2 border-t border-zinc-200 px-3 py-2 first:border-t-0 dark:border-zinc-800">
+      <p className="min-w-0 flex-1 truncate text-sm text-zinc-900 dark:text-zinc-100">
+        {item.text}
+      </p>
+      <LowEnergyRowMenu onEdit={onStartEdit} onDeleteClick={onDelete} />
+    </li>
+  );
+}
+
 export function QuickTrackerDrawer({
   open,
   onClose,
@@ -236,13 +407,97 @@ export function QuickTrackerDrawer({
   onClose: () => void;
 }) {
   const { token } = useAuth();
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<"tracking" | "low-energy">("tracking");
   const [search, setSearch] = useState("");
   const entriesQuery = useQuery({
     queryKey: ["quick-tracker-recent-entries"],
     queryFn: () => listRecentTimeEntries(token!, 2000),
-    enabled: open && !!token,
+    enabled: open && tab === "tracking" && !!token,
   });
   const entries = entriesQuery.data ?? [];
+
+  const lowEnergyQuery = useQuery({
+    queryKey: ["low-energy-items", token],
+    queryFn: () => fetchLowEnergyItems(token!),
+    enabled: open && tab === "low-energy" && !!token,
+  });
+  const lowEnergyItems = lowEnergyQuery.data ?? [];
+  const [lowEnergyAddOpen, setLowEnergyAddOpen] = useState(false);
+  const [newLowEnergyText, setNewLowEnergyText] = useState("");
+  const [lowEnergyError, setLowEnergyError] = useState<string | null>(null);
+  const [editingLowEnergyId, setEditingLowEnergyId] = useState<string | null>(null);
+  const [editLowEnergyDraft, setEditLowEnergyDraft] = useState("");
+  const [deleteLowEnergyConfirm, setDeleteLowEnergyConfirm] = useState<LowEnergyItemApi | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (open) {
+      setTab("tracking");
+      setSearch("");
+      setLowEnergyAddOpen(false);
+      setNewLowEnergyText("");
+      setLowEnergyError(null);
+      setEditingLowEnergyId(null);
+      setDeleteLowEnergyConfirm(null);
+    }
+  }, [open]);
+
+  const invalidateLowEnergy = () =>
+    queryClient.invalidateQueries({ queryKey: ["low-energy-items", token] });
+
+  const handleAddLowEnergyItem = () => {
+    const text = newLowEnergyText.trim();
+    if (!text || !token) return;
+    setLowEnergyError(null);
+    void (async () => {
+      try {
+        await postLowEnergyItem(token, text);
+        setNewLowEnergyText("");
+        setLowEnergyAddOpen(false);
+        invalidateLowEnergy();
+      } catch (err) {
+        setLowEnergyError(err instanceof Error ? err.message : "Failed to add item");
+      }
+    })();
+  };
+
+  const handleSaveLowEnergyEdit = () => {
+    if (!editingLowEnergyId || !token) return;
+    const text = editLowEnergyDraft.trim();
+    if (!text) return;
+    setLowEnergyError(null);
+    void (async () => {
+      try {
+        await patchLowEnergyItem(token, editingLowEnergyId, text);
+        setEditingLowEnergyId(null);
+        invalidateLowEnergy();
+      } catch (err) {
+        setLowEnergyError(err instanceof Error ? err.message : "Failed to update item");
+      }
+    })();
+  };
+
+  const confirmDeleteLowEnergyItem = () => {
+    if (!deleteLowEnergyConfirm || !token) return;
+    const item = deleteLowEnergyConfirm;
+    setDeleteLowEnergyConfirm(null);
+    void (async () => {
+      try {
+        await deleteLowEnergyItem(token, item.id);
+        invalidateLowEnergy();
+      } catch (err) {
+        setLowEnergyError(err instanceof Error ? err.message : "Failed to remove item");
+      }
+    })();
+  };
+
+  const filteredLowEnergyItems = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return lowEnergyItems;
+    return lowEnergyItems.filter((it) => it.text.toLowerCase().includes(term));
+  }, [lowEnergyItems, search]);
 
   const dayBuckets = useMemo(
     () => bucketEntriesByStartedDay(entries, new Date()),
@@ -253,23 +508,137 @@ export function QuickTrackerDrawer({
   const searchTerm = search.trim().toLowerCase();
 
   return (
+    <>
     <RightDrawer
       open={open}
       onClose={onClose}
       title="Resume tracking"
       width="5xl"
       actions={
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search projects…"
-          aria-label="Search projects"
-          className="w-full min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-        />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={tab === "tracking" ? "Search projects…" : "Search low-energy items…"}
+            aria-label="Search"
+            className="min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+          <div className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-600">
+            <button
+              type="button"
+              onClick={() => setTab("tracking")}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors ${
+                tab === "tracking"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              }`}
+            >
+              Tracking
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("low-energy")}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors ${
+                tab === "low-energy"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              }`}
+            >
+              Low energy
+            </button>
+          </div>
+          {tab === "low-energy" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setNewLowEnergyText("");
+                setLowEnergyError(null);
+                setLowEnergyAddOpen(true);
+              }}
+              className="shrink-0 rounded-md bg-emerald-600 px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700"
+            >
+              Add
+            </button>
+          ) : null}
+        </div>
       }
     >
-      {dayBuckets.length === 0 ? (
+      {tab === "low-energy" ? (
+        <div className="flex flex-col gap-3">
+          {lowEnergyAddOpen ? (
+            <div className="space-y-2 rounded-md border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-800/50">
+              <input
+                autoFocus
+                type="text"
+                value={newLowEnergyText}
+                onChange={(e) => setNewLowEnergyText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleAddLowEnergyItem();
+                  if (e.key === "Escape") setLowEnergyAddOpen(false);
+                }}
+                placeholder="e.g. Send LinkedIn connection requests"
+                maxLength={500}
+                className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+              {lowEnergyError ? (
+                <p className="text-xs text-red-600 dark:text-red-400">{lowEnergyError}</p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLowEnergyAddOpen(false)}
+                  className="rounded-md border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddLowEnergyItem}
+                  disabled={!newLowEnergyText.trim()}
+                  className="rounded-md bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {!lowEnergyAddOpen && lowEnergyError ? (
+            <p className="text-sm text-red-600 dark:text-red-400">{lowEnergyError}</p>
+          ) : null}
+          {lowEnergyQuery.isLoading ? (
+            <p className="p-2 text-sm text-zinc-500 dark:text-zinc-400">Loading…</p>
+          ) : filteredLowEnergyItems.length === 0 ? (
+            <p className="p-2 text-sm text-zinc-500 dark:text-zinc-400">
+              {lowEnergyItems.length === 0
+                ? "No low-energy items yet. Add a few things you can always turn to."
+                : "No items match your search."}
+            </p>
+          ) : (
+            <ul
+              role="list"
+              className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800"
+            >
+              {filteredLowEnergyItems.map((item) => (
+                <LowEnergyRow
+                  key={item.id}
+                  item={item}
+                  isEditing={editingLowEnergyId === item.id}
+                  editDraft={editLowEnergyDraft}
+                  onEditDraftChange={setEditLowEnergyDraft}
+                  onStartEdit={() => {
+                    setEditingLowEnergyId(item.id);
+                    setEditLowEnergyDraft(item.text);
+                  }}
+                  onSaveEdit={handleSaveLowEnergyEdit}
+                  onCancelEdit={() => setEditingLowEnergyId(null)}
+                  onDelete={() => setDeleteLowEnergyConfirm(item)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : dayBuckets.length === 0 ? (
         <p className="p-2 text-sm text-zinc-500 dark:text-zinc-400">
           No entries yet. Start a goal or project with the time tracker, then stop to
           record a session.
@@ -368,6 +737,40 @@ export function QuickTrackerDrawer({
         </div>
       )}
     </RightDrawer>
+
+    <Dialog
+      isOpen={deleteLowEnergyConfirm !== null}
+      onClose={() => setDeleteLowEnergyConfirm(null)}
+      title="Delete item"
+      size="sm"
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-zinc-700 dark:text-zinc-300">
+          Delete{" "}
+          <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+            {deleteLowEnergyConfirm?.text ?? ""}
+          </span>
+          ? This cannot be undone.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setDeleteLowEnergyConfirm(null)}
+            className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={confirmDeleteLowEnergyItem}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </Dialog>
+    </>
   );
 }
 
