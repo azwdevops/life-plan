@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAzwLyricsBlog } from "./AzwLyricsBlogContext";
 import {
   useAzwLyricsPlaylists,
@@ -21,11 +23,6 @@ import { AzwLyricsActionsMenu as ActionsMenu } from "./AzwLyricsActionsMenu";
 
 type PlaylistsTab = "videos" | "playlists";
 
-const PLAYLISTS_TABS: { key: PlaylistsTab; label: string }[] = [
-  { key: "videos", label: "Videos" },
-  { key: "playlists", label: "Playlists" },
-];
-
 function formatSecondsAsTime(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(s / 3600);
@@ -39,10 +36,35 @@ export function AzwLyricsPlaylistsContent() {
   const { activeBlog } = useAzwLyricsBlog();
   const blogId = activeBlog?.id ?? null;
 
+  const queryClient = useQueryClient();
+  const isRefreshingVideos =
+    useIsFetching({ queryKey: ["azw-lyrics-videos"] }) + useIsFetching({ queryKey: ["azw-lyrics-playlist-videos"] }) > 0;
+  const isRefreshingPlaylists = useIsFetching({ queryKey: ["azw-lyrics-playlists"] }) > 0;
+
+  const refreshVideos = () => {
+    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-videos"] });
+    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlist-videos"] });
+    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] });
+  };
+
+  const refreshPlaylists = () => {
+    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] });
+  };
+
   const { data: playlists } = useAzwLyricsPlaylists(blogId);
   const { data: allVideos } = useAzwLyricsVideos(blogId);
 
-  const [activeTab, setActiveTab] = useState<PlaylistsTab>("videos");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeTab: PlaylistsTab = searchParams.get("tab") === "playlists" ? "playlists" : "videos";
+  const setActiveTab = (tab: PlaylistsTab) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (tab === "videos") next.delete("tab");
+    else next.set("tab", tab);
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
   const [selectedPlaylist, setSelectedPlaylist] = useState<AzwLyricsPlaylistApi | null>(null);
   const { data: playlistVideos } = useAzwLyricsPlaylistVideos(selectedPlaylist?.id ?? null);
   const [currentVideo, setCurrentVideo] = useState<AzwLyricsVideoApi | null>(null);
@@ -79,6 +101,7 @@ export function AzwLyricsPlaylistsContent() {
   const [videoUrl, setVideoUrl] = useState("");
   const [videoDescription, setVideoDescription] = useState("");
   const [videoPlaylistIds, setVideoPlaylistIds] = useState<number[]>([]);
+  const [videoFormError, setVideoFormError] = useState("");
 
   const openAddPlaylist = () => {
     setEditingPlaylist(null);
@@ -98,10 +121,11 @@ export function AzwLyricsPlaylistsContent() {
     e.preventDefault();
     if (!blogId || !playlistName.trim()) return;
     if (editingPlaylist) {
-      await updatePlaylist.mutateAsync({
+      const updated = await updatePlaylist.mutateAsync({
         playlistId: editingPlaylist.id,
         data: { name: playlistName.trim(), description: playlistDescription },
       });
+      if (selectedPlaylist?.id === updated.id) setSelectedPlaylist(updated);
     } else {
       await createPlaylist.mutateAsync({ name: playlistName.trim(), description: playlistDescription, blog_id: blogId });
     }
@@ -127,6 +151,7 @@ export function AzwLyricsPlaylistsContent() {
     setVideoUrl("");
     setVideoDescription("");
     setVideoPlaylistIds(selectedPlaylist ? [selectedPlaylist.id] : []);
+    setVideoFormError("");
     setVideoDrawerOpen(true);
   };
 
@@ -136,27 +161,39 @@ export function AzwLyricsPlaylistsContent() {
     setVideoUrl(video.youtube_url);
     setVideoDescription(video.description ?? "");
     setVideoPlaylistIds(video.playlists.map((p) => p.id));
+    setVideoFormError("");
     setVideoDrawerOpen(true);
   };
 
   const handleVideoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!blogId || !videoTitle.trim() || !videoUrl.trim()) return;
-    if (editingVideo) {
-      await updateVideo.mutateAsync({
-        videoId: editingVideo.id,
-        data: { title: videoTitle.trim(), description: videoDescription, playlist_ids: videoPlaylistIds },
-      });
-    } else {
-      await createVideo.mutateAsync({
-        title: videoTitle.trim(),
-        youtube_url: videoUrl.trim(),
-        description: videoDescription,
-        blog_id: blogId,
-        playlist_ids: videoPlaylistIds,
-      });
+    setVideoFormError("");
+    try {
+      if (editingVideo) {
+        const updated = await updateVideo.mutateAsync({
+          videoId: editingVideo.id,
+          data: {
+            title: videoTitle.trim(),
+            youtube_url: videoUrl.trim(),
+            description: videoDescription,
+            playlist_ids: videoPlaylistIds,
+          },
+        });
+        if (currentVideo?.id === updated.id) setCurrentVideo(updated);
+      } else {
+        await createVideo.mutateAsync({
+          title: videoTitle.trim(),
+          youtube_url: videoUrl.trim(),
+          description: videoDescription,
+          blog_id: blogId,
+          playlist_ids: videoPlaylistIds,
+        });
+      }
+      setVideoDrawerOpen(false);
+    } catch (error) {
+      setVideoFormError(error instanceof Error ? error.message : "Could not save the video.");
     }
-    setVideoDrawerOpen(false);
   };
 
   const handleDeleteVideo = async (video: AzwLyricsVideoApi) => {
@@ -194,42 +231,58 @@ export function AzwLyricsPlaylistsContent() {
 
   return (
     <div className="flex min-h-[calc(100vh-3rem)] flex-col bg-zinc-50 transition-colors duration-300 dark:bg-zinc-950">
-      <div className="border-b border-zinc-200/80 bg-white dark:border-zinc-700/80 dark:bg-zinc-900">
-        <div className="px-4 py-1 md:hidden">
-          <select
-            value={activeTab}
-            onChange={(e) => setActiveTab(e.target.value as PlaylistsTab)}
-            aria-label="Section"
-            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-1 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+      <div className="w-full flex-1 px-4 pb-6 pt-3 md:px-6">
+        <div className="mb-4 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab(activeTab === "videos" ? "playlists" : "videos")}
+            title={activeTab === "videos" ? "Show playlists" : "Show videos"}
+            aria-label={activeTab === "videos" ? "Show playlists" : "Show videos"}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-300 text-blue-600 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-blue-400 dark:hover:bg-zinc-800"
           >
-            {PLAYLISTS_TABS.map((tab) => (
-              <option key={tab.key} value={tab.key}>
-                {tab.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="hidden md:flex" role="tablist">
-          {PLAYLISTS_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex-1 px-4 py-1 text-sm font-medium transition-colors ${
-                activeTab === tab.key
-                  ? "bg-blue-600 text-white"
-                  : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-              }`}
+            {activeTab === "videos" ? (
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h8m4 0l5 3-5 3v-6z" />
+              </svg>
+            ) : (
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={activeTab === "videos" ? refreshVideos : refreshPlaylists}
+            disabled={activeTab === "videos" ? isRefreshingVideos : isRefreshingPlaylists}
+            title="Refresh"
+            aria-label="Refresh"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-300 text-blue-600 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:text-blue-400 dark:hover:bg-zinc-800"
+          >
+            <svg
+              className={`h-4 w-4 ${(activeTab === "videos" ? isRefreshingVideos : isRefreshingPlaylists) ? "animate-spin" : ""}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="3 3 18 18"
             >
-              {tab.label}
-            </button>
-          ))}
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+          <input
+            type="text"
+            placeholder={activeTab === "videos" ? "Filter videos…" : "Search playlists…"}
+            value={activeTab === "videos" ? videoFilter : playlistFilter}
+            onChange={(e) => (activeTab === "videos" ? setVideoFilter(e.target.value) : setPlaylistFilter(e.target.value))}
+            className="min-w-0 flex-1 rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+          <button
+            type="button"
+            onClick={activeTab === "videos" ? openAddVideo : openAddPlaylist}
+            className="shrink-0 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            {activeTab === "videos" ? "+ Add video" : "+ Add playlist"}
+          </button>
         </div>
-      </div>
 
-      <div className="w-full flex-1 px-4 pb-6 pt-4 md:px-6">
         {activeTab === "videos" && (
         <>
         {currentVideo && (
@@ -282,6 +335,7 @@ export function AzwLyricsPlaylistsContent() {
                 blogId={activeBlog.id}
                 filterQuery={timestampFilter}
                 onTimestampPlay={(sec) => playerRef.current?.seekAndPlay(sec)}
+                getCurrentTime={() => playerRef.current?.getCurrentTime() ?? 0}
               />
             </div>
             {currentVideo.description && <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-300">{currentVideo.description}</p>}
@@ -303,22 +357,6 @@ export function AzwLyricsPlaylistsContent() {
               </button>
             </div>
           )}
-          <div className="mb-3 flex items-center gap-2">
-            <input
-              type="text"
-              placeholder="Filter videos…"
-              value={videoFilter}
-              onChange={(e) => setVideoFilter(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-            <button
-              type="button"
-              onClick={openAddVideo}
-              className="shrink-0 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              + Add video
-            </button>
-          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {filteredGridVideos.map((video) => (
               <div
@@ -368,22 +406,6 @@ export function AzwLyricsPlaylistsContent() {
 
         {activeTab === "playlists" && (
         <div className="rounded-xl bg-white p-4 shadow-lg dark:bg-gray-800">
-          <div className="mb-3 flex items-center gap-2">
-            <input
-              type="text"
-              placeholder="Search playlists…"
-              value={playlistFilter}
-              onChange={(e) => setPlaylistFilter(e.target.value)}
-              className="min-w-0 flex-1 rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-            <button
-              type="button"
-              onClick={openAddPlaylist}
-              className="shrink-0 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              + Add playlist
-            </button>
-          </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {filteredPlaylists.map((playlist) => (
               <div
@@ -522,6 +544,7 @@ export function AzwLyricsPlaylistsContent() {
               )}
             </div>
           </div>
+          {videoFormError && <p className="text-sm text-red-600 dark:text-red-400">{videoFormError}</p>}
           <div className="flex justify-end gap-2">
             <button
               type="button"

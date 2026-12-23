@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export function AzwLyricsActionsMenu({ items }: { items: { label: string; onClick: () => void; destructive?: boolean; disabled?: boolean }[] }) {
   const [open, setOpen] = useState(false);
   const [menuFixed, setMenuFixed] = useState<{ top: number; right: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
 
   const updateMenuPosition = useCallback(() => {
     const el = buttonRef.current;
@@ -15,7 +17,7 @@ export function AzwLyricsActionsMenu({ items }: { items: { label: string; onClic
     const offset = { x: 0, y: 0 };
     setMenuFixed({
       top: r.bottom + 4 + offset.y,
-      right: window.innerWidth - r.right - offset.x,
+      right: document.documentElement.clientWidth - r.right - offset.x,
     });
   }, []);
 
@@ -37,10 +39,19 @@ export function AzwLyricsActionsMenu({ items }: { items: { label: string; onClic
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onEscape);
+    };
   }, [open]);
 
   return (
@@ -58,8 +69,10 @@ export function AzwLyricsActionsMenu({ items }: { items: { label: string; onClic
           <path d="M16 2v2h-11v-2h11zM5 9h11v-2h-11v2zM5 14h11v-2h-11v2zM2 2c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 7c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 12c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1z" />
         </svg>
       </button>
-      {open && menuFixed ? (
+      {open && menuFixed
+        ? createPortal(
         <ul
+          ref={menuRef}
           className="fixed z-[70] min-w-36 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
           style={{ top: menuFixed.top, right: menuFixed.right }}
           role="menu"
@@ -82,8 +95,10 @@ export function AzwLyricsActionsMenu({ items }: { items: { label: string; onClic
               </button>
             </li>
           ))}
-        </ul>
-      ) : null}
+        </ul>,
+        document.body
+      )
+        : null}
     </div>
   );
 }

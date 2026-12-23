@@ -13,6 +13,7 @@ from schemas.azw_lyrics_playlists import (
     AzwLyricsPlaylistUpdate,
     AzwLyricsVideoCreate,
     AzwLyricsVideoOut,
+    AzwLyricsVideoTimestampBulkDelete,
     AzwLyricsVideoTimestampCreate,
     AzwLyricsVideoTimestampOut,
     AzwLyricsVideoTimestampUpdate,
@@ -187,6 +188,25 @@ def update_video(
     try:
         if payload.title is not None:
             video.title = payload.title
+        if payload.youtube_url is not None and payload.youtube_url.strip() != video.youtube_url:
+            new_url = payload.youtube_url.strip()
+            new_youtube_id = _extract_youtube_id(new_url)
+            if not new_youtube_id:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid YouTube URL")
+            duplicate = (
+                db.query(AzwLyricsVideo.id)
+                .filter(
+                    AzwLyricsVideo.youtube_id == new_youtube_id,
+                    AzwLyricsVideo.blog_id == video.blog_id,
+                    AzwLyricsVideo.id != video.id,
+                )
+                .first()
+            )
+            if duplicate:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another video already uses this YouTube URL")
+            video.youtube_url = new_url
+            video.youtube_id = new_youtube_id
+            video.thumbnail_url = f"https://img.youtube.com/vi/{new_youtube_id}/maxresdefault.jpg"
         if payload.description is not None:
             video.description = payload.description
         if payload.playlist_ids is not None:
@@ -299,6 +319,25 @@ def update_video_timestamp(
         raise
     db.refresh(timestamp)
     return _timestamp_out(timestamp)
+
+
+@router.post("/video-timestamps/bulk-delete", status_code=status.HTTP_204_NO_CONTENT)
+def bulk_delete_video_timestamps(
+    payload: AzwLyricsVideoTimestampBulkDelete, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
+    try:
+        timestamps = (
+            db.query(AzwLyricsVideoTimestamp)
+            .join(AzwLyricsVideo, AzwLyricsVideoTimestamp.video_id == AzwLyricsVideo.id)
+            .filter(AzwLyricsVideoTimestamp.id.in_(payload.ids), AzwLyricsVideo.blog_id == payload.blog_id)
+            .all()
+        )
+        for timestamp in timestamps:
+            db.delete(timestamp)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.delete("/video-timestamps/{timestamp_id}", status_code=status.HTTP_204_NO_CONTENT)

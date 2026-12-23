@@ -412,7 +412,7 @@ export async function createAzwLyricsVideo(
 export async function updateAzwLyricsVideo(
   token: string,
   videoId: number,
-  data: { title?: string; description?: string | null; playlist_ids?: number[] }
+  data: { title?: string; youtube_url?: string; description?: string | null; playlist_ids?: number[] }
 ): Promise<AzwLyricsVideoApi> {
   const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/videos/${videoId}`, {
     method: "PUT",
@@ -477,4 +477,13 @@ export async function deleteAzwLyricsVideoTimestamp(
     { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
   );
   return parseOrThrow(response, "Failed to delete timestamp");
+}
+
+export async function bulkDeleteAzwLyricsVideoTimestamps(token: string, blogId: number, ids: number[]): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/azw-lyrics/video-timestamps/bulk-delete`, {
+    method: "POST",
+    headers: authJsonHeaders(token),
+    body: JSON.stringify({ blog_id: blogId, ids }),
+  });
+  return parseOrThrow(response, "Failed to delete timestamps");
 }

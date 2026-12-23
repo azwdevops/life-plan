@@ -31,6 +31,7 @@ interface YouTubePlayerInstance {
 export interface AzwLyricsYouTubePlayerHandle {
   seekAndPlay: (seconds: number) => void;
   skipBy: (seconds: number) => void;
+  getCurrentTime: () => number;
 }
 
 let apiLoadPromise: Promise<void> | null = null;
@@ -81,6 +82,7 @@ export const AzwLyricsYouTubePlayer = forwardRef<AzwLyricsYouTubePlayerHandle, P
         const next = Math.max(0, player.getCurrentTime() + deltaSeconds);
         player.seekTo(next, true);
       },
+      getCurrentTime: () => playerRef.current?.getCurrentTime() ?? 0,
     }),
     []
   );

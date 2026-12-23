@@ -58,6 +58,7 @@ class AzwLyricsVideoCreate(BaseModel):
 
 class AzwLyricsVideoUpdate(BaseModel):
     title: Optional[str] = None
+    youtube_url: Optional[str] = None
     description: Optional[str] = None
     playlist_ids: Optional[list[int]] = None
 
@@ -112,6 +113,19 @@ class AzwLyricsVideoTimestampUpdate(BaseModel):
         if not cleaned:
             raise ValueError("seconds_list cannot be empty")
         return cleaned
+
+
+class AzwLyricsVideoTimestampBulkDelete(BaseModel):
+    blog_id: int
+    ids: list[int]
+
+    @field_validator("ids")
+    @classmethod
+    def ids_not_empty(cls, value: list[int]) -> list[int]:
+        unique = list(dict.fromkeys(value))
+        if not unique:
+            raise ValueError("ids cannot be empty")
+        return unique
 
 
 class AzwLyricsVideoTimestampOut(BaseModel):
