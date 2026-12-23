@@ -14,6 +14,9 @@ export interface PromotionVideo {
   thumbnail_url: string | null;
   published_at: string | null;
   url: string;
+  view_count: number | null;
+  views_last_28_days: number | null;
+  stats_synced_at: string | null;
   promotes_count: number;
   promoted_in_count: number;
 }
@@ -30,6 +33,7 @@ export interface PromotionVideoSync {
   added: number;
   updated: number;
   total: number;
+  last_28_days_available: boolean;
 }
 
 export interface PromotionType {

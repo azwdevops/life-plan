@@ -26,6 +26,44 @@ import {
 } from "@/lib/api/youtube-promotion";
 
 const SELECTED_CHANNEL_STORAGE_KEY = "youtube-promotion-channel";
+const SORT_STORAGE_KEY = "youtube-promotion-sort";
+
+type SortKey = "title" | "published" | "views" | "views28" | "promotes" | "promotedIn";
+type SortDir = "asc" | "desc";
+interface SortState {
+  key: SortKey;
+  dir: SortDir;
+}
+
+const SORT_KEYS: SortKey[] = ["title", "published", "views", "views28", "promotes", "promotedIn"];
+
+function loadSort(): SortState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SORT_STORAGE_KEY) ?? "null");
+    if (parsed && SORT_KEYS.includes(parsed.key) && (parsed.dir === "asc" || parsed.dir === "desc")) {
+      return parsed as SortState;
+    }
+  } catch {}
+  return null;
+}
+
+function sortValue(v: PromotionVideo, key: SortKey): string | number | null {
+  switch (key) {
+    case "title":
+      return v.title.toLowerCase();
+    case "published":
+      return v.published_at ? new Date(v.published_at).getTime() : null;
+    case "views":
+      return v.view_count;
+    case "views28":
+      return v.views_last_28_days;
+    case "promotes":
+      return v.promotes_count;
+    case "promotedIn":
+      return v.promoted_in_count;
+  }
+}
 
 type TargetKind = "video" | "channel" | "url";
 
@@ -43,6 +81,10 @@ function extractYoutubeId(raw: string): string | null {
   );
   if (match) return match[1];
   return /^[A-Za-z0-9_-]{11}$/.test(value) ? value : null;
+}
+
+function formatViews(n: number | null): string {
+  return n === null ? "—" : n.toLocaleString();
 }
 
 function formatDate(iso: string | null): string {
@@ -589,6 +631,7 @@ export function YoutubePromotionContent() {
 
   const [selectedChannelId, setSelectedChannelId] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<SortState | null>(loadSort);
   const [onlyNotPromoted, setOnlyNotPromoted] = useState(false);
   const [onlyNotPromoting, setOnlyNotPromoting] = useState(false);
   const [openVideoId, setOpenVideoId] = useState<number | null>(null);
@@ -663,14 +706,37 @@ export function YoutubePromotionContent() {
     );
   }, [videos, filter, onlyNotPromoted, onlyNotPromoting]);
 
+  const sortedVideos = useMemo(() => {
+    if (!sort) return filteredVideos;
+    const factor = sort.dir === "asc" ? 1 : -1;
+    return [...filteredVideos].sort((a, b) => {
+      const av = sortValue(a, sort.key);
+      const bv = sortValue(b, sort.key);
+      if (av === null && bv === null) return 0;
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      if (typeof av === "string" && typeof bv === "string") return av.localeCompare(bv) * factor;
+      return ((av as number) - (bv as number)) * factor;
+    });
+  }, [filteredVideos, sort]);
+
+  const toggleSort = (key: SortKey) => {
+    const next: SortState =
+      sort && sort.key === key ? { key, dir: sort.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" };
+    setSort(next);
+    localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(next));
+  };
+
   const syncMutation = useMutation({
     mutationFn: () => syncPromotionChannelVideos(accessToken, selectedChannelId as number),
     onSuccess: (result) => {
       setSyncError(null);
-      setSyncMessage(
+      const summary =
         result.added === 0 && result.updated === 0
           ? `Up to date (${result.total} videos)`
-          : `${result.added} new, ${result.updated} updated (${result.total} videos)`
+          : `${result.added} new, ${result.updated} updated (${result.total} videos)`;
+      setSyncMessage(
+        result.last_28_days_available ? summary : `${summary}. Last-28-days views couldn't be fetched.`
       );
       queryClient.invalidateQueries({ queryKey: ["youtube-promotion-channel-videos"] });
       queryClient.invalidateQueries({ queryKey: ["youtube-promotion-all-videos"] });
@@ -789,10 +855,9 @@ export function YoutubePromotionContent() {
             {filteredVideos.length} of {videos.length}
           </span>
         ) : null}
+        {syncMessage ? <span className="text-xs text-green-700 dark:text-green-400">{syncMessage}</span> : null}
+        {syncError ? <span className="text-xs text-red-600 dark:text-red-400">{syncError}</span> : null}
       </div>
-
-      {syncMessage ? <p className="text-xs text-green-700 dark:text-green-400">{syncMessage}</p> : null}
-      {syncError ? <p className="text-xs text-red-600 dark:text-red-400">{syncError}</p> : null}
 
       {videosQuery.isLoading ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-400">Loading videos…</p>
@@ -805,7 +870,7 @@ export function YoutubePromotionContent() {
       ) : (
         <>
           <ul className="space-y-2 md:hidden">
-            {filteredVideos.map((v) => (
+            {sortedVideos.map((v) => (
               <li key={v.id}>
                 <button
                   type="button"
@@ -816,7 +881,7 @@ export function YoutubePromotionContent() {
                   <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">{v.title}</p>
                     <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                      {formatDate(v.published_at)}
+                      {formatDate(v.published_at)} · {formatViews(v.view_count)} views · {formatViews(v.views_last_28_days)} in 28d
                     </p>
                     <div className="mt-1 flex items-center gap-1.5">
                       <Badge>Promotes {v.promotes_count}</Badge>
@@ -830,16 +895,45 @@ export function YoutubePromotionContent() {
 
           <div className="hidden overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 md:block">
             <table className="w-full text-left text-sm">
-              <thead className="bg-zinc-50 text-xs uppercase text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+              <thead className="bg-zinc-50 text-xs font-bold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Video</th>
-                  <th className="w-32 px-3 py-2 font-medium">Published</th>
-                  <th className="w-24 px-3 py-2 text-right font-medium">Promotes</th>
-                  <th className="w-28 px-3 py-2 text-right font-medium">Promoted in</th>
+                  {(
+                    [
+                      ["title", "Video", "", "left"],
+                      ["published", "Published", "w-32", "left"],
+                      ["views", "Views", "w-24", "right"],
+                      ["views28", "Last 28 days", "w-32", "right"],
+                      ["promotes", "Promotes", "w-28", "right"],
+                      ["promotedIn", "Promoted in", "w-32", "right"],
+                    ] as Array<[SortKey, string, string, "left" | "right"]>
+                  ).map(([key, label, widthClass, align]) => {
+                    const active = sort?.key === key;
+                    return (
+                      <th
+                        key={key}
+                        scope="col"
+                        aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}
+                        className={`${widthClass} px-3 py-2 ${align === "right" ? "text-right" : "text-left"}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(key)}
+                          className={`inline-flex items-center gap-1 font-bold hover:text-blue-600 dark:hover:text-blue-400 ${
+                            align === "right" ? "flex-row-reverse" : ""
+                          } ${active ? "text-blue-700 dark:text-blue-400" : ""}`}
+                        >
+                          <span>{label}</span>
+                          <span aria-hidden className={active ? "" : "opacity-30"}>
+                            {active ? (sort!.dir === "asc" ? "▲" : "▼") : "▲"}
+                          </span>
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 dark:divide-zinc-700">
-                {filteredVideos.map((v) => (
+                {sortedVideos.map((v) => (
                   <tr
                     key={v.id}
                     onClick={() => setOpenVideoId(v.id)}
@@ -852,6 +946,12 @@ export function YoutubePromotionContent() {
                       </div>
                     </td>
                     <td className="px-3 py-2 text-zinc-600 dark:text-zinc-300">{formatDate(v.published_at)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-200">
+                      {formatViews(v.view_count)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-200">
+                      {formatViews(v.views_last_28_days)}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-200">
                       {v.promotes_count}
                     </td>
@@ -885,6 +985,9 @@ export function YoutubePromotionContent() {
               <Thumb src={openVideo.thumbnail_url} className="h-16 w-28" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">{formatDate(openVideo.published_at)}</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                  {formatViews(openVideo.view_count)} views · {formatViews(openVideo.views_last_28_days)} in the last 28 days
+                </p>
                 <a
                   href={openVideo.url}
                   target="_blank"

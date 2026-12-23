@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
@@ -34,6 +35,9 @@ class YoutubeVideo(Base):
     thumbnail_url = Column(Text, nullable=True)
     published_at = Column(DateTime(timezone=True), nullable=True, index=True)
     external_channel_title = Column(String(255), nullable=True)
+    view_count = Column(BigInteger, nullable=True)
+    views_last_28_days = Column(Integer, nullable=True)
+    stats_synced_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

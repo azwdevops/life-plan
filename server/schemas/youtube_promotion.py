@@ -11,6 +11,9 @@ class YoutubeVideoOut(BaseModel):
     thumbnail_url: Optional[str] = None
     published_at: Optional[datetime] = None
     url: str
+    view_count: Optional[int] = None
+    views_last_28_days: Optional[int] = None
+    stats_synced_at: Optional[datetime] = None
     promotes_count: int = 0
     promoted_in_count: int = 0
 
@@ -27,6 +30,7 @@ class YoutubeVideoSyncOut(BaseModel):
     added: int
     updated: int
     total: int
+    last_28_days_available: bool = True
 
 
 class PromotionTypeCreate(BaseModel):

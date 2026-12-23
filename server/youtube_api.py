@@ -7,7 +7,7 @@ FastAPI dependencies.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -246,6 +246,53 @@ def get_videos(access_token: str, video_ids: list[str]) -> dict[str, dict[str, A
                 "channel_title": snippet.get("channelTitle"),
             }
     return found
+
+
+def get_video_view_counts(access_token: str, video_ids: list[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for i in range(0, len(video_ids), 50):
+        batch = video_ids[i : i + 50]
+        data = _api_get(
+            access_token,
+            VIDEOS_URL,
+            {"part": "statistics", "id": ",".join(batch), "maxResults": 50},
+            "video statistics lookup",
+        )
+        for item in data.get("items", []):
+            raw = (item.get("statistics") or {}).get("viewCount")
+            if raw is not None:
+                counts[item["id"]] = int(raw)
+    return counts
+
+
+def get_video_views_last_28_days(
+    access_token: str, youtube_channel_id: str, video_ids: list[str]
+) -> Optional[dict[str, int]]:
+    end = date.today() - timedelta(days=1)
+    start = end - timedelta(days=27)
+    views: dict[str, int] = {}
+    for i in range(0, len(video_ids), 200):
+        batch = video_ids[i : i + 200]
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.get(
+                ANALYTICS_URL,
+                params={
+                    "ids": f"channel=={youtube_channel_id}",
+                    "startDate": start.isoformat(),
+                    "endDate": end.isoformat(),
+                    "metrics": "views",
+                    "dimensions": "video",
+                    "filters": "video==" + ",".join(batch),
+                    "sort": "-views",
+                    "maxResults": 200,
+                },
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+        if resp.status_code != 200:
+            return None
+        for row in resp.json().get("rows") or []:
+            views[row[0]] = int(row[1])
+    return views
 
 
 def get_channel_by_handle(access_token: str, handle: str) -> Optional[dict[str, Any]]:

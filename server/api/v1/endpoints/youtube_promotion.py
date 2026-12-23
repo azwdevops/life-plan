@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -209,6 +209,19 @@ async def sync_channel_videos(
     unique = {r["video_id"]: r for r in remote}
     added = 0
     updated = 0
+
+    view_counts: dict[str, int] = {}
+    views_28: Optional[dict[str, int]] = None
+    if unique:
+        try:
+            view_counts = youtube_api.get_video_view_counts(access_token, list(unique))
+        except youtube_api.YoutubeApiError:
+            view_counts = {}
+        views_28 = youtube_api.get_video_views_last_28_days(
+            access_token, channel.youtube_channel_id, list(unique)
+        )
+    stats_time = datetime.now(timezone.utc)
+
     try:
         existing: dict[str, YoutubeVideo] = {}
         if unique:
@@ -233,10 +246,18 @@ async def sync_channel_videos(
                         title=item["title"][:500],
                         thumbnail_url=item.get("thumbnail_url"),
                         published_at=published_at,
+                        view_count=view_counts.get(video_id),
+                        views_last_28_days=(views_28.get(video_id, 0) if views_28 is not None else None),
+                        stats_synced_at=stats_time,
                     )
                 )
                 added += 1
                 continue
+            if video_id in view_counts:
+                row.view_count = view_counts[video_id]
+            if views_28 is not None:
+                row.views_last_28_days = views_28.get(video_id, 0)
+            row.stats_synced_at = stats_time
             changed = False
             if row.channel_id != channel.id:
                 row.channel_id = channel.id
@@ -263,7 +284,12 @@ async def sync_channel_videos(
         .filter(YoutubeVideo.user_id == current_user.id, YoutubeVideo.channel_id == channel.id)
         .scalar()
     )
-    return YoutubeVideoSyncOut(added=added, updated=updated, total=total or 0)
+    return YoutubeVideoSyncOut(
+        added=added,
+        updated=updated,
+        total=total or 0,
+        last_28_days_available=views_28 is not None,
+    )
 
 
 @router.get("/channels/{channel_id}/videos", response_model=list[YoutubeVideoOut])
@@ -297,6 +323,9 @@ async def list_channel_videos(
             YoutubeVideo.title,
             YoutubeVideo.thumbnail_url,
             YoutubeVideo.published_at,
+            YoutubeVideo.view_count,
+            YoutubeVideo.views_last_28_days,
+            YoutubeVideo.stats_synced_at,
             func.coalesce(promotes_sq.c.n, 0),
             func.coalesce(promoted_sq.c.n, 0),
         )
@@ -314,8 +343,11 @@ async def list_channel_videos(
             thumbnail_url=r[3],
             published_at=r[4],
             url=_video_url(r[1]),
-            promotes_count=r[5],
-            promoted_in_count=r[6],
+            view_count=r[5],
+            views_last_28_days=r[6],
+            stats_synced_at=r[7],
+            promotes_count=r[8],
+            promoted_in_count=r[9],
         )
         for r in rows
     ]
