@@ -6,9 +6,10 @@ FastAPI dependencies.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any, Optional
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
@@ -19,6 +20,8 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 ANALYTICS_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+PLAYLIST_ITEMS_URL = "https://www.googleapis.com/youtube/v3/playlistItems"
 
 SCOPES = " ".join(
     [
@@ -171,3 +174,117 @@ def get_month_to_date_views(access_token: str, youtube_channel_id: str) -> Optio
     if not row:
         return None
     return int(row[0])
+
+
+def _api_get(access_token: str, url: str, params: dict[str, Any], what: str) -> dict[str, Any]:
+    with httpx.Client(timeout=30.0) as client:
+        resp = client.get(url, params=params, headers={"Authorization": f"Bearer {access_token}"})
+    if resp.status_code != 200:
+        raise YoutubeApiError(f"YouTube {what} failed: {resp.text[:300]}")
+    return resp.json()
+
+
+def pick_thumbnail(snippet: dict[str, Any]) -> Optional[str]:
+    thumbs = snippet.get("thumbnails") or {}
+    return (thumbs.get("medium") or thumbs.get("default") or thumbs.get("high") or {}).get("url")
+
+
+def list_channel_uploads(access_token: str, youtube_channel_id: str) -> list[dict[str, Any]]:
+    if not youtube_channel_id.startswith("UC"):
+        raise YoutubeApiError("Unrecognised channel id format")
+    uploads_playlist_id = "UU" + youtube_channel_id[2:]
+    videos: list[dict[str, Any]] = []
+    page_token: Optional[str] = None
+    while True:
+        params: dict[str, Any] = {
+            "part": "snippet,contentDetails",
+            "playlistId": uploads_playlist_id,
+            "maxResults": 50,
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        data = _api_get(access_token, PLAYLIST_ITEMS_URL, params, "uploads lookup")
+        for item in data.get("items", []):
+            snippet = item.get("snippet", {})
+            video_id = (item.get("contentDetails") or {}).get("videoId") or (
+                snippet.get("resourceId") or {}
+            ).get("videoId")
+            if not video_id or snippet.get("title") in ("Private video", "Deleted video"):
+                continue
+            videos.append(
+                {
+                    "video_id": video_id,
+                    "title": snippet.get("title") or video_id,
+                    "thumbnail_url": pick_thumbnail(snippet),
+                    "published_at": (item.get("contentDetails") or {}).get("videoPublishedAt")
+                    or snippet.get("publishedAt"),
+                }
+            )
+        page_token = data.get("nextPageToken")
+        if not page_token:
+            break
+    return videos
+
+
+def get_videos(access_token: str, video_ids: list[str]) -> dict[str, dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for i in range(0, len(video_ids), 50):
+        batch = video_ids[i : i + 50]
+        data = _api_get(
+            access_token,
+            VIDEOS_URL,
+            {"part": "snippet", "id": ",".join(batch), "maxResults": 50},
+            "video lookup",
+        )
+        for item in data.get("items", []):
+            snippet = item.get("snippet", {})
+            found[item["id"]] = {
+                "video_id": item["id"],
+                "title": snippet.get("title") or item["id"],
+                "thumbnail_url": pick_thumbnail(snippet),
+                "published_at": snippet.get("publishedAt"),
+                "channel_title": snippet.get("channelTitle"),
+            }
+    return found
+
+
+def get_channel_by_handle(access_token: str, handle: str) -> Optional[dict[str, Any]]:
+    data = _api_get(
+        access_token,
+        CHANNELS_URL,
+        {"part": "snippet", "forHandle": handle},
+        "channel lookup",
+    )
+    items = data.get("items", [])
+    return items[0] if items else None
+
+
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def parse_youtube_url(raw: str) -> Optional[tuple[str, str]]:
+    value = (raw or "").strip()
+    if not value:
+        return None
+    if _VIDEO_ID_RE.match(value):
+        return ("video", value)
+    if value.startswith("@"):
+        return ("handle", value[1:])
+    if "://" not in value:
+        value = "https://" + value
+    parsed = urlparse(value)
+    host = (parsed.hostname or "").lower()
+    parts = [p for p in parsed.path.split("/") if p]
+    if host == "youtu.be" and parts:
+        return ("video", parts[0])
+    if host.endswith("youtube.com"):
+        query = parse_qs(parsed.query)
+        if "v" in query and query["v"]:
+            return ("video", query["v"][0])
+        if len(parts) >= 2 and parts[0] in ("shorts", "live", "embed", "v"):
+            return ("video", parts[1])
+        if len(parts) >= 2 and parts[0] == "channel":
+            return ("channel", parts[1])
+        if parts and parts[0].startswith("@"):
+            return ("handle", parts[0][1:])
+    return None

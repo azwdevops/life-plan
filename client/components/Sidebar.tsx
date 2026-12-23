@@ -129,6 +129,7 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
     ).sort((a, b) => a.label.localeCompare(b.label)),
     musicBusiness: [
       { icon: "📺", label: "YouTube", href: "/music-business/youtube" },
+      { icon: "📣", label: "Video Promotion", href: "/music-business/promotion" },
     ] as Array<{ icon: string; label: string; href: string }>,
     opsGuardian: [
       { icon: "📁", label: "Projects", href: "/ops-guardian/projects" },

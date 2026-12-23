@@ -32,6 +32,7 @@ class YoutubeChannelOut(BaseModel):
     is_monetized: bool
     estimated_rpm: Optional[float] = None
     is_paused: bool = False
+    include_in_earnings: bool = True
     studio_url: str
     latest_stat: Optional[YoutubeChannelStatOut] = None
     created_at: datetime
@@ -59,6 +60,7 @@ class YoutubeChannelUpdate(BaseModel):
     is_monetized: Optional[bool] = None
     estimated_rpm: Optional[float] = None
     is_paused: Optional[bool] = None
+    include_in_earnings: Optional[bool] = None
 
 
 class YoutubeAccountUpdate(BaseModel):

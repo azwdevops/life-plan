@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     Time,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -85,6 +86,7 @@ class YoutubeChannel(Base):
     # exactly whatever per-weekday pattern existed before pausing instead of
     # turning every day back on.
     is_paused = Column(Boolean, nullable=False, default=False)
+    include_in_earnings = Column(Boolean, nullable=False, default=True, server_default=true())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

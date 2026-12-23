@@ -22,6 +22,7 @@ import {
 } from "@/lib/api/youtube";
 
 const TABLE_COLUMN_COUNT = 9;
+const SHOW_TOTAL_EARNINGS_STORAGE_KEY = "youtube-show-total-earnings";
 
 // Always-on earnings estimate, independent of the per-channel `is_monetized`
 // toggle/custom RPM above - this content is Kikuyu-language Kenyan music
@@ -62,6 +63,7 @@ function estimateEarningsFromViews(mtdViews: number | null | undefined): { usd: 
 function sumEarnings(channels: YoutubeChannel[]): { usd: number; kes: number } {
   return channels.reduce(
     (acc, channel) => {
+      if (channel.include_in_earnings === false) return acc;
       const { usd, kes } = estimateEarningsFromViews(channel.latest_stat?.month_to_date_views);
       return { usd: acc.usd + usd, kes: acc.kes + kes };
     },
@@ -284,6 +286,8 @@ function useChannelController(channel: YoutubeChannel, token: string) {
   const estimatedEarningsUsd = mtdViews != null ? (mtdViews / 1000) * ASSUMED_RPM_USD : null;
   const estimatedEarningsKes = estimatedEarningsUsd != null ? estimatedEarningsUsd * USD_TO_KES : null;
 
+  const earningsExcluded = channel.include_in_earnings === false;
+
   const refreshAccounts = () => queryClient.invalidateQueries({ queryKey: ["youtube-accounts", token] });
 
   const handleSync = async () => {
@@ -329,6 +333,7 @@ function useChannelController(channel: YoutubeChannel, token: string) {
     estimatedRevenue,
     estimatedEarningsUsd,
     estimatedEarningsKes,
+    earningsExcluded,
     syncing,
     handleSync,
     monetizeConfirm,
@@ -384,11 +389,20 @@ function ChannelMonetizeDialog({
   );
 }
 
-function MonetizedSwitch({ isMonetized, onToggle }: { isMonetized: boolean; onToggle: () => void }) {
+function MonetizedSwitch({
+  isMonetized,
+  onToggle,
+  ariaLabel,
+}: {
+  isMonetized: boolean;
+  onToggle: () => void;
+  ariaLabel?: string;
+}) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={ariaLabel}
       aria-checked={isMonetized}
       onClick={onToggle}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
@@ -458,7 +472,7 @@ function ChannelCardMobile({
           >
             <IconSync spinning={c.syncing} />
           </button>
-          <AccountActionsMenu account={account} token={token} allAccounts={allAccounts} />
+          <AccountActionsMenu account={account} channel={channel} token={token} allAccounts={allAccounts} />
         </div>
       </div>
 
@@ -467,8 +481,8 @@ function ChannelCardMobile({
         <StatRow label="Total views" value={formatCount(c.stat?.view_count)} />
         <StatRow label="Watch time (hrs)" value={formatCount(c.stat?.watch_time_hours ?? null)} />
         <StatRow label="Views this month" value={formatCount(c.mtdViews)} />
-        <StatRow label="Est. earnings (USD)" value={formatUsd(c.estimatedEarningsUsd)} />
-        <StatRow label="Est. earnings (KES)" value={formatKes(c.estimatedEarningsKes)} />
+        <StatRow label="Est. earnings (USD)" value={c.earningsExcluded ? "Excluded" : formatUsd(c.estimatedEarningsUsd)} />
+        <StatRow label="Est. earnings (KES)" value={c.earningsExcluded ? "Excluded" : formatKes(c.estimatedEarningsKes)} />
       </div>
 
       <div className="mt-3 flex items-center justify-between rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/50">
@@ -577,10 +591,10 @@ function ChannelTableRow({
           {formatCount(c.mtdViews)}
         </td>
         <td className="px-3 py-2 text-right font-mono text-sm tabular-nums text-zinc-900 dark:text-zinc-100">
-          {formatUsd(c.estimatedEarningsUsd)}
+          {c.earningsExcluded ? "Excluded" : formatUsd(c.estimatedEarningsUsd)}
         </td>
         <td className="px-3 py-2 text-right font-mono text-sm tabular-nums text-zinc-900 dark:text-zinc-100">
-          {formatKes(c.estimatedEarningsKes)}
+          {c.earningsExcluded ? "Excluded" : formatKes(c.estimatedEarningsKes)}
         </td>
         <td className="px-3 py-2">
           <div className="flex flex-col items-start gap-1.5">
@@ -636,7 +650,7 @@ function ChannelTableRow({
             >
               <IconChart />
             </button>
-            <AccountActionsMenu account={account} token={token} allAccounts={allAccounts} />
+            <AccountActionsMenu account={account} channel={channel} token={token} allAccounts={allAccounts} />
           </div>
         </td>
       </tr>
@@ -806,10 +820,12 @@ function GroupAccountsDrawer({
 // desktop group header row, each keeping its own open/confirm state.
 function AccountActionsMenu({
   account,
+  channel,
   token,
   allAccounts,
 }: {
   account: YoutubeAccount;
+  channel: YoutubeChannel;
   token: string;
   allAccounts: YoutubeAccount[];
 }) {
@@ -823,6 +839,11 @@ function AccountActionsMenu({
     void queryClient.invalidateQueries({ queryKey: ["youtube-accounts", token] });
   };
 
+  const handleToggleEarnings = async () => {
+    await updateYoutubeChannel(token, channel.id, { include_in_earnings: channel.include_in_earnings === false });
+    await queryClient.invalidateQueries({ queryKey: ["youtube-accounts", token] });
+  };
+
   const groupPartnerIds = account.group_label
     ? allAccounts.filter((a) => a.group_label === account.group_label).map((a) => a.id)
     : [account.id];
@@ -832,6 +853,10 @@ function AccountActionsMenu({
       <DropdownMenu
         menuButtonAriaLabel={`Actions for ${account.google_email}`}
         items={[
+          {
+            label: channel.include_in_earnings === false ? "Include in earnings" : "Exclude from earnings",
+            onClick: () => void handleToggleEarnings(),
+          },
           {
             label: account.group_label ? "Edit group" : "Group with another account…",
             onClick: () => setGroupDrawerOpen(true),
@@ -1016,6 +1041,19 @@ export function YoutubePanel() {
   const searchParams = useSearchParams();
   const [banner, setBanner] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [showTotalEarnings, setShowTotalEarnings] = useState(true);
+
+  useEffect(() => {
+    if (window.localStorage.getItem(SHOW_TOTAL_EARNINGS_STORAGE_KEY) === "false") setShowTotalEarnings(false);
+  }, []);
+
+  const toggleShowTotalEarnings = () => {
+    setShowTotalEarnings((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(SHOW_TOTAL_EARNINGS_STORAGE_KEY, String(next));
+      return next;
+    });
+  };
 
   const accountsQuery = useQuery({
     queryKey: ["youtube-accounts", token],
@@ -1117,17 +1155,26 @@ export function YoutubePanel() {
           {/* Shown once regardless of viewport - grand total across every
               connected account's channels. */}
           <div className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
-              Estimated total earnings (all channels)
-            </p>
-            <div className="flex items-center gap-4">
-              <span className="font-mono text-lg font-bold text-zinc-900 dark:text-zinc-100">
-                {formatUsd(grandTotals.usd)}
-              </span>
-              <span className="font-mono text-sm text-zinc-500 dark:text-zinc-400">
-                {formatKes(grandTotals.kes)}
-              </span>
+            <div className="flex items-center justify-between gap-3 sm:justify-start">
+              <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                Estimated total earnings (all channels)
+              </p>
+              <MonetizedSwitch
+                isMonetized={showTotalEarnings}
+                onToggle={toggleShowTotalEarnings}
+                ariaLabel={showTotalEarnings ? "Hide estimated total earnings" : "Show estimated total earnings"}
+              />
             </div>
+            {showTotalEarnings && (
+              <div className="flex items-center gap-4">
+                <span className="font-mono text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                  {formatUsd(grandTotals.usd)}
+                </span>
+                <span className="font-mono text-sm text-zinc-500 dark:text-zinc-400">
+                  {formatKes(grandTotals.kes)}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Mobile: stacked account sections, one bordered card per channel. */}

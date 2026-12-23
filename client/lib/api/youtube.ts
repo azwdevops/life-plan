@@ -24,6 +24,7 @@ export interface YoutubeChannel {
   is_monetized: boolean;
   estimated_rpm: number | null;
   is_paused: boolean;
+  include_in_earnings: boolean;
   studio_url: string;
   latest_stat: YoutubeChannelStat | null;
   created_at: string;
@@ -42,6 +43,7 @@ export interface YoutubeChannelUpdate {
   is_monetized?: boolean;
   estimated_rpm?: number | null;
   is_paused?: boolean;
+  include_in_earnings?: boolean;
 }
 
 export interface YoutubeAccountUpdate {

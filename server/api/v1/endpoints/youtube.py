@@ -59,6 +59,7 @@ def _channel_to_out(channel: YoutubeChannel) -> YoutubeChannelOut:
         is_monetized=channel.is_monetized,
         estimated_rpm=channel.estimated_rpm,
         is_paused=channel.is_paused,
+        include_in_earnings=channel.include_in_earnings,
         studio_url=f"https://studio.youtube.com/channel/{channel.youtube_channel_id}",
         latest_stat=YoutubeChannelStatOut.model_validate(latest) if latest else None,
         created_at=channel.created_at,
@@ -349,6 +350,8 @@ async def update_channel(
         channel.estimated_rpm = patch["estimated_rpm"]
     if "is_paused" in patch:
         channel.is_paused = bool(patch["is_paused"])
+    if "include_in_earnings" in patch and patch["include_in_earnings"] is not None:
+        channel.include_in_earnings = bool(patch["include_in_earnings"])
     db.commit()
     db.refresh(channel)
     return _channel_to_out(channel)

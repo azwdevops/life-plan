@@ -30,6 +30,7 @@ from api.v1.endpoints import (
     user_api_credentials,
     azw_books,
     youtube,
+    youtube_promotion,
     linkedin,
     ops_guardian_projects,
     ops_guardian_logs,
@@ -122,6 +123,11 @@ api_router.include_router(
     youtube.router,
     prefix="/youtube",
     tags=["youtube"],
+)
+api_router.include_router(
+    youtube_promotion.router,
+    prefix="/youtube-promotion",
+    tags=["youtube-promotion"],
 )
 api_router.include_router(
     linkedin.router,
