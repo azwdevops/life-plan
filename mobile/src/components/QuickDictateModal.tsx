@@ -12,13 +12,13 @@ import {
 } from 'react-native';
 import { colors } from '../theme';
 import { useAuth } from '../contexts/AuthContext';
-import { createAzwBookChapter, getCurrentUser } from '../api';
+import { createIdea } from '../api';
 import { toHtml } from '../htmlContent';
 
-// Global "capture a book idea" entry point, reachable from every page's
-// header (mounted once in App.tsx, not per-screen) - mirrors the web app's
-// header-accessible "View Book Ideas" sidebar. Which book it saves to is
-// read-only here too (set from the web app), same as BookIdeasScreen.
+// Global "capture an idea" entry point, reachable from every page's header
+// (mounted once in App.tsx, not per-screen) - mirrors the web app's
+// header-accessible Ideas drawer. Saves uncategorized - pick categories for
+// it later from the Ideas screen if needed.
 // Dictation itself is just the keyboard's own mic button on the TextInput -
 // no custom speech recognition needed, and nothing to conflict with it.
 export function QuickDictateModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
@@ -26,8 +26,6 @@ export function QuickDictateModal({ visible, onClose }: { visible: boolean; onCl
   const c = isDarkMode ? colors.dark : colors.light;
   const auth = useAuth();
 
-  const [bookId, setBookId] = useState<number | null>(null);
-  const [loadingBook, setLoadingBook] = useState(true);
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,19 +34,10 @@ export function QuickDictateModal({ visible, onClose }: { visible: boolean; onCl
     if (!visible) return;
     setText('');
     setError(null);
-    if (!auth.token) {
-      setLoadingBook(false);
-      return;
-    }
-    setLoadingBook(true);
-    getCurrentUser(auth.backendUrl, auth.token)
-      .then(me => setBookId(me.book_ideas_book_id))
-      .catch(() => setBookId(null))
-      .finally(() => setLoadingBook(false));
-  }, [visible, auth.token, auth.backendUrl]);
+  }, [visible]);
 
   const save = async () => {
-    if (!auth.token || bookId == null) return;
+    if (!auth.token) return;
     const trimmed = text.trim();
     if (!trimmed) {
       setError('Write or dictate something first.');
@@ -57,7 +46,7 @@ export function QuickDictateModal({ visible, onClose }: { visible: boolean; onCl
     setSaving(true);
     setError(null);
     try {
-      await createAzwBookChapter(auth.backendUrl, auth.token, bookId, toHtml(trimmed));
+      await createIdea(auth.backendUrl, auth.token, toHtml(trimmed), []);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save idea.');
@@ -74,20 +63,14 @@ export function QuickDictateModal({ visible, onClose }: { visible: boolean; onCl
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>New book idea</Text>
+            <Text style={styles.title}>New idea</Text>
             <Pressable onPress={onClose} hitSlop={8}>
               <Text style={styles.closeLink}>Close</Text>
             </Pressable>
           </View>
 
           {!auth.token ? (
-            <Text style={styles.message}>Log in from the Book Ideas page first.</Text>
-          ) : loadingBook ? (
-            <ActivityIndicator color={c.accent} style={styles.loading} />
-          ) : bookId == null ? (
-            <Text style={styles.message}>
-              No book is set up for ideas yet. Pick one from "View Book Ideas" in the web app first.
-            </Text>
+            <Text style={styles.message}>Log in from the Ideas page first.</Text>
           ) : (
             <>
               <TextInput

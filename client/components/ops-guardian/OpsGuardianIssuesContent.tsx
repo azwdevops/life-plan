@@ -5,6 +5,7 @@ import { RightDrawer } from "@/components/RightDrawer";
 import { Dialog } from "@/components/Dialog";
 import { RowActionsMenu } from "@/components/azw-books/RowActionsMenu";
 import { SearchableSelect } from "@/components/SearchableSelect";
+import { TiptapRichTextEditor } from "@/components/editor/TiptapRichTextEditor";
 import { useOpsGuardianProjects } from "@/lib/hooks/use-ops-guardian-projects";
 import {
   useAddIssueComment,
@@ -16,7 +17,7 @@ import {
   useIssueComments,
   useIssueCategories,
   useIssues,
-  useMoveIssueCategory,
+  useReorderIssues,
   useUpdateIssue,
   useUpdateIssueCategory,
 } from "@/lib/hooks/use-ops-guardian-issues";
@@ -77,7 +78,7 @@ export function OpsGuardianIssuesContent() {
   const createIssueMutation = useCreateIssue();
   const updateIssueMutation = useUpdateIssue();
   const deleteIssueMutation = useDeleteIssue();
-  const moveIssueMutation = useMoveIssueCategory();
+  const reorderIssuesMutation = useReorderIssues();
 
   const createCategoryMutation = useCreateIssueCategory();
   const updateCategoryMutation = useUpdateIssueCategory();
@@ -252,13 +253,6 @@ export function OpsGuardianIssuesContent() {
   const [draggedIssueId, setDraggedIssueId] = useState<number | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
 
-  const handleDrop = (categoryId: number | null) => {
-    setDragOverKey(null);
-    if (draggedIssueId == null) return;
-    moveIssueMutation.mutate({ issueId: draggedIssueId, categoryId });
-    setDraggedIssueId(null);
-  };
-
   // --- Filtering + grouping ---
   const filteredIssues = useMemo(() => {
     return issues.filter((issue) => {
@@ -294,12 +288,43 @@ export function OpsGuardianIssuesContent() {
       list.push(issue);
       map.set(key, list);
     }
-    const priorityOrder: Record<IssuePriority, number> = { high: 3, medium: 2, low: 1 };
     for (const list of map.values()) {
-      list.sort((a, b) => priorityOrder[b.priority] - priorityOrder[a.priority]);
+      list.sort((a, b) => a.position - b.position);
     }
     return map;
   }, [filteredIssues]);
+
+  const columnIssueIds = useCallback(
+    (categoryId: number | null) => {
+      const key = categoryId == null ? "uncategorized" : String(categoryId);
+      return (issuesByColumn.get(key) ?? []).map((issue) => issue.id);
+    },
+    [issuesByColumn]
+  );
+
+  const handleDropOnColumn = (categoryId: number | null) => {
+    setDragOverKey(null);
+    if (draggedIssueId == null) return;
+    const newOrder = [...columnIssueIds(categoryId).filter((id) => id !== draggedIssueId), draggedIssueId];
+    reorderIssuesMutation.mutate({ categoryId, issueIds: newOrder });
+    setDraggedIssueId(null);
+  };
+
+  const handleDropOnIssue = (categoryId: number | null, targetIssueId: number) => {
+    setDragOverKey(null);
+    if (draggedIssueId == null || draggedIssueId === targetIssueId) {
+      setDraggedIssueId(null);
+      return;
+    }
+    const remaining = columnIssueIds(categoryId).filter((id) => id !== draggedIssueId);
+    const insertAt = remaining.indexOf(targetIssueId);
+    const newOrder =
+      insertAt === -1
+        ? [...remaining, draggedIssueId]
+        : [...remaining.slice(0, insertAt), draggedIssueId, ...remaining.slice(insertAt)];
+    reorderIssuesMutation.mutate({ categoryId, issueIds: newOrder });
+    setDraggedIssueId(null);
+  };
 
   const projectOptions = useMemo(() => projects.map((p) => ({ value: p.id, label: p.name })), [projects]);
   const categoryOptions = useMemo(
@@ -373,7 +398,7 @@ export function OpsGuardianIssuesContent() {
                   onDragOver={(e) => e.preventDefault()}
                   onDragEnter={() => setDragOverKey(column.key)}
                   onDragLeave={() => setDragOverKey((prev) => (prev === column.key ? null : prev))}
-                  onDrop={() => handleDrop(column.categoryId)}
+                  onDrop={() => handleDropOnColumn(column.categoryId)}
                   className={`flex w-64 shrink-0 flex-col rounded-lg border p-2 sm:w-72 ${
                     isDragOver
                       ? "border-blue-400 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/30"
@@ -409,7 +434,19 @@ export function OpsGuardianIssuesContent() {
                         draggable
                         onDragStart={() => setDraggedIssueId(issue.id)}
                         onDragEnd={() => setDraggedIssueId(null)}
-                        className="rounded-lg border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-700 dark:bg-zinc-800"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onDrop={(e) => {
+                          e.stopPropagation();
+                          handleDropOnIssue(column.categoryId, issue.id);
+                        }}
+                        className={`rounded-lg border bg-white p-3 shadow-sm dark:bg-zinc-800 ${
+                          draggedIssueId != null && draggedIssueId !== issue.id
+                            ? "border-dashed border-blue-300 dark:border-blue-600"
+                            : "border-zinc-200 dark:border-zinc-700"
+                        }`}
                       >
                         <div className="mb-1.5 flex items-center justify-between gap-2">
                           <span className="truncate text-xs text-zinc-500 dark:text-zinc-400">{issue.project.name}</span>
@@ -462,60 +499,66 @@ export function OpsGuardianIssuesContent() {
       )}
 
       {/* Issue drawer */}
-      <RightDrawer open={issueDrawerOpen} onClose={closeIssueDrawer} title={editingIssue ? "Edit Issue" : "New Issue"}>
+      <RightDrawer
+        open={issueDrawerOpen}
+        onClose={closeIssueDrawer}
+        title={editingIssue ? "Edit Issue" : "New Issue"}
+        width="5xl"
+        actions={
+          <input
+            type="text"
+            required
+            value={issueForm.title}
+            onChange={(e) => setIssueForm((prev) => ({ ...prev, title: e.target.value }))}
+            placeholder="Enter issue title"
+            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+        }
+      >
         <form onSubmit={handleIssueSubmit} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Title</label>
-            <input
-              type="text"
-              required
-              value={issueForm.title}
-              onChange={(e) => setIssueForm((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder="Enter issue title"
-              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Platform</label>
-            <SearchableSelect
-              options={projectOptions}
-              value={issueForm.project_id}
-              onChange={(v) => setIssueForm((prev) => ({ ...prev, project_id: v === "" || v === 0 ? "" : Number(v) }))}
-              placeholder="Search and select platform"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Category</label>
-            <SearchableSelect
-              options={categoryOptions}
-              value={issueForm.category_id}
-              onChange={(v) => setIssueForm((prev) => ({ ...prev, category_id: v === "" || v === 0 ? "" : Number(v) }))}
-              placeholder="Select category"
-              allowClear
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Priority</label>
-            <select
-              value={issueForm.priority}
-              onChange={(e) => setIssueForm((prev) => ({ ...prev, priority: e.target.value as IssuePriority }))}
-              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            >
-              {PRIORITY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Platform</label>
+              <SearchableSelect
+                options={projectOptions}
+                value={issueForm.project_id}
+                onChange={(v) => setIssueForm((prev) => ({ ...prev, project_id: v === "" || v === 0 ? "" : Number(v) }))}
+                placeholder="Search and select platform"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Category</label>
+              <SearchableSelect
+                options={categoryOptions}
+                value={issueForm.category_id}
+                onChange={(v) => setIssueForm((prev) => ({ ...prev, category_id: v === "" || v === 0 ? "" : Number(v) }))}
+                placeholder="Select category"
+                allowClear
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Priority</label>
+              <select
+                value={issueForm.priority}
+                onChange={(e) => setIssueForm((prev) => ({ ...prev, priority: e.target.value as IssuePriority }))}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+              >
+                {PRIORITY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div>
             <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Description</label>
-            <textarea
-              rows={4}
+            <TiptapRichTextEditor
               value={issueForm.description}
-              onChange={(e) => setIssueForm((prev) => ({ ...prev, description: e.target.value }))}
+              onChange={(html) => setIssueForm((prev) => ({ ...prev, description: html }))}
               placeholder="Enter issue description (optional)"
-              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+              minHeight="10rem"
+              aria-label="Issue description"
             />
           </div>
           <div>

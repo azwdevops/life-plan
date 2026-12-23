@@ -9,7 +9,7 @@ import {
   fetchIssueCategories,
   fetchIssueComments,
   fetchIssues,
-  moveIssueCategory,
+  reorderIssues,
   updateIssue,
   updateIssueCategory,
   type OpsGuardianIssueInput,
@@ -94,13 +94,13 @@ export function useUpdateIssue() {
   });
 }
 
-export function useMoveIssueCategory() {
+export function useReorderIssues() {
   const queryClient = useQueryClient();
   const { token } = useAuth();
   return useMutation({
-    mutationFn: ({ issueId, categoryId }: { issueId: number; categoryId: number | null }) => {
+    mutationFn: ({ categoryId, issueIds }: { categoryId: number | null; issueIds: number[] }) => {
       if (!token) throw new Error("Not authenticated");
-      return moveIssueCategory(token, issueId, categoryId);
+      return reorderIssues(token, categoryId, issueIds);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["ops-guardian-issues"] }),
   });

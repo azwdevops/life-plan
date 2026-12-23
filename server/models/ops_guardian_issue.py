@@ -29,6 +29,7 @@ class OpsGuardianIssue(Base):
     title = Column(String(300), nullable=False)
     description = Column(Text, nullable=True)
     priority = Column(Enum(IssuePriority), nullable=False, default=IssuePriority.MEDIUM)
+    position = Column(Integer, nullable=False, server_default="0")
     project_id = Column(Integer, ForeignKey("ops_guardian_projects.id", ondelete="CASCADE"), nullable=False, index=True)
     category_id = Column(
         Integer, ForeignKey("ops_guardian_issue_categories.id", ondelete="SET NULL"), nullable=True, index=True

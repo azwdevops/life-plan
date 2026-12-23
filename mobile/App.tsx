@@ -6,7 +6,8 @@ import { TasksScreen } from './src/screens/TasksScreen';
 import { AudioScheduleScreen } from './src/screens/AudioScheduleScreen';
 import { RecordingsScreen } from './src/screens/RecordingsScreen';
 import { PlaylistsScreen } from './src/screens/PlaylistsScreen';
-import { BookIdeasScreen } from './src/screens/BookIdeasScreen';
+import { BeatsScreen } from './src/screens/BeatsScreen';
+import { IdeasScreen } from './src/screens/IdeasScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { LeftSidebar } from './src/components/LeftSidebar';
 import { QuickDictateModal } from './src/components/QuickDictateModal';
@@ -14,14 +15,15 @@ import { runScreenBackHandler } from './src/screenBackHandler';
 import { HeaderActionProvider, useHeaderActionContext } from './src/contexts/HeaderActionContext';
 import { AuthProvider } from './src/contexts/AuthContext';
 
-type Route = 'tasks' | 'alarms' | 'record' | 'playlists' | 'bookIdeas' | 'settings';
+type Route = 'tasks' | 'alarms' | 'record' | 'playlists' | 'beats' | 'ideas' | 'settings';
 
 const SIDEBAR_ITEMS: { key: Route; label: string; icon: string; color: keyof typeof colors.light }[] = [
   { key: 'tasks', label: 'Tasks', icon: '☑', color: 'accent' },
   { key: 'alarms', label: 'Alarms', icon: '⏰', color: 'secondary' },
   { key: 'record', label: 'Record', icon: '🎙', color: 'accent' },
   { key: 'playlists', label: 'Playlists', icon: '🎵', color: 'secondary' },
-  { key: 'bookIdeas', label: 'Book Ideas', icon: '📖', color: 'accent' },
+  { key: 'beats', label: 'Beats', icon: '🥁', color: 'accent' },
+  { key: 'ideas', label: 'Ideas', icon: '💡', color: 'accent' },
   { key: 'settings', label: 'Settings', icon: '⚙', color: 'textMuted' },
 ];
 
@@ -118,8 +120,10 @@ function AppContent() {
           <RecordingsScreen />
         ) : route === 'playlists' ? (
           <PlaylistsScreen />
-        ) : route === 'bookIdeas' ? (
-          <BookIdeasScreen />
+        ) : route === 'beats' ? (
+          <BeatsScreen />
+        ) : route === 'ideas' ? (
+          <IdeasScreen />
         ) : (
           <SettingsScreen />
         )}

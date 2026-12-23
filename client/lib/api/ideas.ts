@@ -158,21 +158,3 @@ export async function deleteIdea(token: string, clientId: string): Promise<void>
     throw new Error(await ideasErrorMessage(response, "Failed to delete idea"));
   }
 }
-
-export async function importBookIdeas(
-  token: string,
-  categoryId: string
-): Promise<{ imported_count: number }> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ideas/import-book-ideas`, {
-    method: "POST",
-    headers: authJsonHeaders(token),
-    body: JSON.stringify({ category_id: categoryId }),
-  });
-  if (handleApiResponse(response)) {
-    throw new Error("Unauthorized");
-  }
-  if (!response.ok) {
-    throw new Error(await ideasErrorMessage(response, "Failed to import book ideas"));
-  }
-  return (await response.json()) as { imported_count: number };
-}

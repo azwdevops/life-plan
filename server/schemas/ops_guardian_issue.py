@@ -1,7 +1,9 @@
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Optional
 
 from pydantic import BaseModel, Field
+
+from models.ops_guardian_issue import IssuePriority
 
 
 class OpsGuardianIssueCategoryOut(BaseModel):
@@ -52,7 +54,8 @@ class OpsGuardianIssueOut(BaseModel):
     id: int
     title: str
     description: Optional[str] = None
-    priority: Literal["low", "medium", "high"]
+    priority: IssuePriority
+    position: int
     created_at: datetime
     updated_at: datetime
     project: OpsGuardianIssueProjectOut
@@ -67,7 +70,7 @@ class OpsGuardianIssueOut(BaseModel):
 class OpsGuardianIssueCreate(BaseModel):
     title: str = Field(..., max_length=300)
     description: Optional[str] = None
-    priority: Literal["low", "medium", "high"] = "medium"
+    priority: IssuePriority = IssuePriority.MEDIUM
     project_id: int
     category_id: Optional[int] = None
     assignee_user_id: Optional[int] = None
@@ -77,5 +80,6 @@ class OpsGuardianIssueUpdate(OpsGuardianIssueCreate):
     pass
 
 
-class OpsGuardianIssueCategoryMove(BaseModel):
+class OpsGuardianIssueReorder(BaseModel):
     category_id: Optional[int] = None
+    issue_ids: list[int] = Field(..., min_length=1)

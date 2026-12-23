@@ -1,5 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { AppSettings, AudioSchedule, Playlist, Task, TaskTemplate } from './types';
+import type {
+  AppSettings,
+  AudioSchedule,
+  BeatsFolder,
+  IdeaPendingDeletes,
+  LocalIdea,
+  LocalIdeaCategory,
+  Playlist,
+  Task,
+  TaskTemplate,
+} from './types';
 import { DEFAULT_SETTINGS } from './types';
 
 const TASKS_KEY = 'lifeplan:tasks';
@@ -9,6 +19,12 @@ const SETTINGS_KEY = 'lifeplan:settings';
 const PLAYLISTS_KEY = 'lifeplan:playlists';
 const TRACK_PLAY_STATE_KEY = 'lifeplan:track_play_state';
 const AUTH_TOKEN_KEY = 'lifeplan:auth_token';
+const BEATS_FOLDER_KEY = 'lifeplan:beats_folder';
+const BEAT_BPM_KEY = 'lifeplan:beat_bpm_overrides';
+const IDEAS_KEY = 'lifeplan:ideas';
+const IDEA_CATEGORIES_KEY = 'lifeplan:idea_categories';
+const IDEA_PENDING_DELETES_KEY = 'lifeplan:idea_pending_deletes';
+const IDEA_LAST_SYNCED_KEY = 'lifeplan:idea_last_synced';
 
 export interface TrackPlayState {
   lastPositionSeconds: number;
@@ -72,6 +88,62 @@ export async function loadTrackPlayState(): Promise<Record<string, TrackPlayStat
 
 export async function saveTrackPlayState(state: Record<string, TrackPlayState>): Promise<void> {
   await AsyncStorage.setItem(TRACK_PLAY_STATE_KEY, JSON.stringify(state));
+}
+
+export async function loadBeatsFolder(): Promise<BeatsFolder | null> {
+  const raw = await AsyncStorage.getItem(BEATS_FOLDER_KEY);
+  return raw ? (JSON.parse(raw) as BeatsFolder) : null;
+}
+
+export async function saveBeatsFolder(folder: BeatsFolder): Promise<void> {
+  await AsyncStorage.setItem(BEATS_FOLDER_KEY, JSON.stringify(folder));
+}
+
+// Keyed by track URI (stable per file), same pattern as loadTrackPlayState -
+// a manually-entered BPM is remembered per file regardless of how its name
+// changes or the folder is re-read.
+export async function loadBeatBpmOverrides(): Promise<Record<string, number>> {
+  const raw = await AsyncStorage.getItem(BEAT_BPM_KEY);
+  return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+}
+
+export async function saveBeatBpmOverrides(overrides: Record<string, number>): Promise<void> {
+  await AsyncStorage.setItem(BEAT_BPM_KEY, JSON.stringify(overrides));
+}
+
+export async function loadIdeas(): Promise<LocalIdea[]> {
+  const raw = await AsyncStorage.getItem(IDEAS_KEY);
+  return raw ? (JSON.parse(raw) as LocalIdea[]) : [];
+}
+
+export async function saveIdeas(ideas: LocalIdea[]): Promise<void> {
+  await AsyncStorage.setItem(IDEAS_KEY, JSON.stringify(ideas));
+}
+
+export async function loadIdeaCategories(): Promise<LocalIdeaCategory[]> {
+  const raw = await AsyncStorage.getItem(IDEA_CATEGORIES_KEY);
+  return raw ? (JSON.parse(raw) as LocalIdeaCategory[]) : [];
+}
+
+export async function saveIdeaCategories(categories: LocalIdeaCategory[]): Promise<void> {
+  await AsyncStorage.setItem(IDEA_CATEGORIES_KEY, JSON.stringify(categories));
+}
+
+export async function loadIdeaPendingDeletes(): Promise<IdeaPendingDeletes> {
+  const raw = await AsyncStorage.getItem(IDEA_PENDING_DELETES_KEY);
+  return raw ? (JSON.parse(raw) as IdeaPendingDeletes) : { ideaIds: [], categoryIds: [] };
+}
+
+export async function saveIdeaPendingDeletes(deletes: IdeaPendingDeletes): Promise<void> {
+  await AsyncStorage.setItem(IDEA_PENDING_DELETES_KEY, JSON.stringify(deletes));
+}
+
+export async function loadIdeaLastSyncedAt(): Promise<string | null> {
+  return AsyncStorage.getItem(IDEA_LAST_SYNCED_KEY);
+}
+
+export async function saveIdeaLastSyncedAt(iso: string): Promise<void> {
+  await AsyncStorage.setItem(IDEA_LAST_SYNCED_KEY, iso);
 }
 
 export async function loadAuthToken(): Promise<string | null> {

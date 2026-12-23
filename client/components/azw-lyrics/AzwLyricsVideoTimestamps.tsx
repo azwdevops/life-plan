@@ -8,6 +8,7 @@ import {
   useUpdateAzwLyricsVideoTimestamp,
 } from "@/lib/hooks/use-azw-lyrics";
 import type { AzwLyricsVideoTimestampApi } from "@/lib/api/azw-lyrics";
+import { AzwLyricsActionsMenu as ActionsMenu } from "./AzwLyricsActionsMenu";
 
 function formatSecondsAsTime(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -91,13 +92,18 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
     closeForm();
   };
 
+  const handleDuplicate = async (row: AzwLyricsVideoTimestampApi) => {
+    await createTimestamp.mutateAsync({ video_id: videoId, blog_id: blogId, name: row.name, seconds_list: row.seconds_list });
+  };
+
   const handleDelete = async (id: number) => {
     if (!window.confirm("Delete this timestamp?")) return;
     await deleteTimestamp.mutateAsync({ timestampId: id, blogId });
   };
 
   return (
-    <div className="flex w-full shrink-0 flex-col border-t border-zinc-200 pt-3 dark:border-zinc-700 lg:h-full lg:w-72 lg:flex-1 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+    <div className="w-full border-t border-zinc-200 pt-3 dark:border-zinc-700 lg:relative lg:min-w-0 lg:flex-1 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+    <div className="flex w-full flex-col lg:absolute lg:inset-y-0 lg:left-4 lg:right-0 lg:w-auto">
       <p className="mb-1 shrink-0 text-xs font-semibold text-zinc-600 dark:text-zinc-300">Timestamps</p>
       <div className="mb-1 flex max-h-[min(50vh,22rem)] min-h-0 flex-1 flex-col gap-1 overflow-y-auto lg:max-h-none">
         {isLoading ? (
@@ -143,38 +149,13 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
                     })}
                   </div>
                 </div>
-                <div className="flex shrink-0 gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditForm(row)}
-                    aria-label={`Edit ${row.name}`}
-                    className="rounded p-1 text-zinc-500 hover:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-700"
-                  >
-                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                      />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(row.id)}
-                    aria-label={`Delete ${row.name}`}
-                    className="rounded p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30"
-                  >
-                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                      />
-                    </svg>
-                  </button>
-                </div>
+                <ActionsMenu
+                  items={[
+                    { label: "Edit", onClick: () => openEditForm(row) },
+                    { label: "Duplicate", onClick: () => void handleDuplicate(row), disabled: createTimestamp.isPending },
+                    { label: "Delete", onClick: () => void handleDelete(row.id), destructive: true },
+                  ]}
+                />
               </div>
             );
           })
@@ -222,6 +203,7 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
           + Add
         </button>
       )}
+    </div>
     </div>
   );
 }

@@ -66,3 +66,47 @@ export interface Playlist {
   folderUri: string;
   createdAt: string;
 }
+
+/** A single practice loop found in the beats folder. `bpm` resolves to
+ * whichever is known: parsed from the file name, else a saved manual
+ * override, else null (not yet set). */
+export interface Beat extends AudioTrack {
+  bpm: number | null;
+}
+
+/** The single folder the Beats screen reads loops from - same shape as
+ * Playlist, but only one is kept (matching the original LMMS player app). */
+export interface BeatsFolder {
+  id: string;
+  name: string;
+  folderUri: string;
+  createdAt: string;
+}
+
+/** Ideas are offline-first: the Ideas screen only ever reads/writes this
+ * local copy, keyed by an on-device-generated id (see src/id.ts's newId,
+ * also sent to the server as its client_id). `dirty: true` means changed
+ * locally since the last successful sync and still needs pushing - cleared
+ * once src/ideaSync.ts's syncIdeas() confirms it round-tripped. */
+export interface LocalIdeaCategory {
+  id: string;
+  name: string;
+  dirty: boolean;
+}
+
+export interface LocalIdea {
+  id: string;
+  content: string;
+  categoryIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  dirty: boolean;
+}
+
+/** Ids deleted locally but not yet confirmed deleted on the server - a
+ * leftover id here just means a harmless 404 on next sync, which is
+ * ignored. */
+export interface IdeaPendingDeletes {
+  ideaIds: string[];
+  categoryIds: string[];
+}

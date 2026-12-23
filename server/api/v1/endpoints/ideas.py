@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session, joinedload
 
 from api.v1.endpoints.auth import get_current_user
 from core.database import get_db
-from models.azw_book import AzwBookChapter
 from models.idea import Idea as IdeaModel, IdeaCategory as IdeaCategoryModel, IdeaCategoryLink
 from models.user import User
 from schemas.idea import (
@@ -14,8 +13,6 @@ from schemas.idea import (
     IdeaCategoryOut,
     IdeaCategoryPatch,
     IdeaCreate,
-    IdeaImportBookIdeasRequest,
-    IdeaImportBookIdeasResponse,
     IdeaOut,
     IdeaPatch,
     IdeaStoreOut,
@@ -133,13 +130,32 @@ async def create_idea_category(
     name = body.name.strip()
     if not name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name is required")
-    if _category_name_taken(db, current_user.id, name):
+
+    # When the caller supplies client_id (offline-created rows syncing up from mobile),
+    # this is an upsert: re-syncing the same create never produces a duplicate row.
+    existing = None
+    if body.client_id:
+        cid = body.client_id[:64]
+        existing = (
+            db.query(IdeaCategoryModel)
+            .filter(IdeaCategoryModel.user_id == current_user.id, IdeaCategoryModel.client_id == cid)
+            .first()
+        )
+
+    if _category_name_taken(db, current_user.id, name, exclude_category_pk=existing.id if existing else None):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="A category with this name already exists"
         )
+
+    if existing:
+        existing.name = name[:256]
+        db.commit()
+        db.refresh(existing)
+        return IdeaCategoryOut(id=_cat_client_id(existing), name=existing.name)
+
     row = IdeaCategoryModel(
         user_id=current_user.id,
-        client_id=str(uuid.uuid4())[:64],
+        client_id=(body.client_id[:64] if body.client_id else str(uuid.uuid4())[:64]),
         name=name[:256],
     )
     db.add(row)
@@ -191,9 +207,26 @@ async def create_idea(
     if not content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Content is required")
     category_pks = _resolve_category_pks(db, current_user.id, body.category_ids)
+
+    # Same upsert-by-client_id treatment as create_idea_category, for the same reason.
+    existing = None
+    if body.client_id:
+        cid = body.client_id[:64]
+        existing = (
+            db.query(IdeaModel)
+            .filter(IdeaModel.user_id == current_user.id, IdeaModel.client_id == cid)
+            .first()
+        )
+
+    if existing:
+        existing.content = content
+        _set_idea_categories(db, existing, category_pks)
+        db.commit()
+        return _get_idea_for_user(db, current_user.id, existing.client_id)
+
     row = IdeaModel(
         user_id=current_user.id,
-        client_id=str(uuid.uuid4())[:64],
+        client_id=(body.client_id[:64] if body.client_id else str(uuid.uuid4())[:64]),
         content=content,
     )
     db.add(row)
@@ -231,33 +264,3 @@ async def delete_idea(
     db.delete(row)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.post("/import-book-ideas", response_model=IdeaImportBookIdeasResponse)
-async def import_book_ideas(
-    body: IdeaImportBookIdeasRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    if not current_user.book_ideas_book_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No book ideas book is set")
-    category = _get_category_for_user(db, current_user.id, body.category_id)
-    chapters = (
-        db.query(AzwBookChapter)
-        .filter(AzwBookChapter.book_id == current_user.book_ideas_book_id)
-        .order_by(AzwBookChapter.order_index.asc(), AzwBookChapter.id.asc())
-        .all()
-    )
-    imported_count = 0
-    for chapter in chapters:
-        idea_row = IdeaModel(
-            user_id=current_user.id,
-            client_id=str(uuid.uuid4())[:64],
-            content=chapter.content,
-        )
-        db.add(idea_row)
-        db.flush()
-        db.add(IdeaCategoryLink(idea_id=idea_row.id, category_id=category.id))
-        imported_count += 1
-    db.commit()
-    return IdeaImportBookIdeasResponse(imported_count=imported_count)

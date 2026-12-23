@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAzwLyricsBlog } from "./AzwLyricsBlogContext";
 import {
   useAzwLyricsPlaylists,
@@ -17,6 +17,14 @@ import type { AzwLyricsPlaylistApi, AzwLyricsVideoApi } from "@/lib/api/azw-lyri
 import { RightDrawer } from "@/components/RightDrawer";
 import { AzwLyricsYouTubePlayer, type AzwLyricsYouTubePlayerHandle } from "./AzwLyricsYouTubePlayer";
 import { AzwLyricsVideoTimestamps } from "./AzwLyricsVideoTimestamps";
+import { AzwLyricsActionsMenu as ActionsMenu } from "./AzwLyricsActionsMenu";
+
+type PlaylistsTab = "videos" | "playlists";
+
+const PLAYLISTS_TABS: { key: PlaylistsTab; label: string }[] = [
+  { key: "videos", label: "Videos" },
+  { key: "playlists", label: "Playlists" },
+];
 
 function formatSecondsAsTime(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -27,92 +35,6 @@ function formatSecondsAsTime(totalSeconds: number): string {
   return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-function ActionsMenu({ items }: { items: { label: string; onClick: () => void; destructive?: boolean; disabled?: boolean }[] }) {
-  const [open, setOpen] = useState(false);
-  const [menuFixed, setMenuFixed] = useState<{ top: number; right: number } | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  const updateMenuPosition = useCallback(() => {
-    const el = buttonRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const offset = { x: 0, y: 0 };
-    setMenuFixed({
-      top: r.bottom + 4 + offset.y,
-      right: window.innerWidth - r.right - offset.x,
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) {
-      setMenuFixed(null);
-      return;
-    }
-    updateMenuPosition();
-    const onScrollOrResize = () => updateMenuPosition();
-    window.addEventListener("scroll", onScrollOrResize, true);
-    window.addEventListener("resize", onScrollOrResize);
-    return () => {
-      window.removeEventListener("scroll", onScrollOrResize, true);
-      window.removeEventListener("resize", onScrollOrResize);
-    };
-  }, [open, updateMenuPosition]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
-
-  return (
-    <div ref={rootRef} onClick={(e) => e.stopPropagation()}>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="More actions"
-        onClick={() => setOpen((o) => !o)}
-        className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-      >
-        <svg className="h-4 w-4" viewBox="0 0 17 17" fill="currentColor" aria-hidden>
-          <path d="M16 2v2h-11v-2h11zM5 9h11v-2h-11v2zM5 14h11v-2h-11v2zM2 2c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 7c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 12c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1z" />
-        </svg>
-      </button>
-      {open && menuFixed ? (
-        <ul
-          className="fixed z-[70] min-w-36 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
-          style={{ top: menuFixed.top, right: menuFixed.right }}
-          role="menu"
-        >
-          {items.map((item) => (
-            <li role="none" key={item.label}>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={item.disabled}
-                className={`w-full px-3 py-2 text-left hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-zinc-800 ${
-                  item.destructive ? "text-red-600 dark:text-red-400" : "text-zinc-800 dark:text-zinc-200"
-                }`}
-                onClick={() => {
-                  setOpen(false);
-                  item.onClick();
-                }}
-              >
-                {item.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
 export function AzwLyricsPlaylistsContent() {
   const { activeBlog } = useAzwLyricsBlog();
   const blogId = activeBlog?.id ?? null;
@@ -120,6 +42,7 @@ export function AzwLyricsPlaylistsContent() {
   const { data: playlists } = useAzwLyricsPlaylists(blogId);
   const { data: allVideos } = useAzwLyricsVideos(blogId);
 
+  const [activeTab, setActiveTab] = useState<PlaylistsTab>("videos");
   const [selectedPlaylist, setSelectedPlaylist] = useState<AzwLyricsPlaylistApi | null>(null);
   const { data: playlistVideos } = useAzwLyricsPlaylistVideos(selectedPlaylist?.id ?? null);
   const [currentVideo, setCurrentVideo] = useState<AzwLyricsVideoApi | null>(null);
@@ -270,34 +193,45 @@ export function AzwLyricsPlaylistsContent() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 pb-8 pt-6 transition-colors duration-300 dark:bg-zinc-950">
-      <div className="mx-auto max-w-5xl px-4">
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <input
-            type="text"
-            placeholder="Search playlists…"
-            value={playlistFilter}
-            onChange={(e) => setPlaylistFilter(e.target.value)}
-            className="w-full rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:max-w-xs"
-          />
-          <div className="flex gap-2 sm:ml-auto">
-            <button
-              type="button"
-              onClick={openAddPlaylist}
-              className="flex-1 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 sm:flex-none"
-            >
-              + Add playlist
-            </button>
-            <button
-              type="button"
-              onClick={openAddVideo}
-              className="flex-1 rounded-md border border-blue-600 px-3 py-1.5 text-sm font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 sm:flex-none"
-            >
-              + Add video
-            </button>
-          </div>
+    <div className="flex min-h-[calc(100vh-3rem)] flex-col bg-zinc-50 transition-colors duration-300 dark:bg-zinc-950">
+      <div className="border-b border-zinc-200/80 bg-white dark:border-zinc-700/80 dark:bg-zinc-900">
+        <div className="px-4 py-1 md:hidden">
+          <select
+            value={activeTab}
+            onChange={(e) => setActiveTab(e.target.value as PlaylistsTab)}
+            aria-label="Section"
+            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-1 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          >
+            {PLAYLISTS_TABS.map((tab) => (
+              <option key={tab.key} value={tab.key}>
+                {tab.label}
+              </option>
+            ))}
+          </select>
         </div>
+        <div className="hidden md:flex" role="tablist">
+          {PLAYLISTS_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex-1 px-4 py-1 text-sm font-medium transition-colors ${
+                activeTab === tab.key
+                  ? "bg-blue-600 text-white"
+                  : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
+      <div className="w-full flex-1 px-4 pb-6 pt-4 md:px-6">
+        {activeTab === "videos" && (
+        <>
         {currentVideo && (
           <div className="mb-6 rounded-xl bg-white p-4 shadow-lg dark:bg-gray-800">
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -335,7 +269,7 @@ export function AzwLyricsPlaylistsContent() {
               </div>
             </div>
             <div className="flex flex-col gap-4 lg:flex-row">
-              <div className="aspect-video w-full flex-1 overflow-hidden rounded-lg bg-black lg:min-w-0">
+              <div className="aspect-video w-full flex-1 overflow-hidden rounded-lg bg-black lg:min-w-0 lg:flex-[3]">
                 <AzwLyricsYouTubePlayer
                   ref={playerRef}
                   videoId={currentVideo.youtube_id ?? ""}
@@ -355,11 +289,11 @@ export function AzwLyricsPlaylistsContent() {
         )}
 
         <div className="mb-6 rounded-xl bg-white p-4 shadow-lg dark:bg-gray-800">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {selectedPlaylist ? `${selectedPlaylist.name} — videos` : "All videos"}
-            </h2>
-            {selectedPlaylist && (
+          {selectedPlaylist && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="min-w-0 truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                {selectedPlaylist.name} — videos
+              </h2>
               <button
                 type="button"
                 onClick={() => setSelectedPlaylist(null)}
@@ -367,16 +301,25 @@ export function AzwLyricsPlaylistsContent() {
               >
                 Show all videos
               </button>
-            )}
+            </div>
+          )}
+          <div className="mb-3 flex items-center gap-2">
+            <input
+              type="text"
+              placeholder="Filter videos…"
+              value={videoFilter}
+              onChange={(e) => setVideoFilter(e.target.value)}
+              className="min-w-0 flex-1 rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+            <button
+              type="button"
+              onClick={openAddVideo}
+              className="shrink-0 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              + Add video
+            </button>
           </div>
-          <input
-            type="text"
-            placeholder="Filter videos…"
-            value={videoFilter}
-            onChange={(e) => setVideoFilter(e.target.value)}
-            className="mb-3 w-full rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-          />
-          <div className="grid max-h-[600px] grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {filteredGridVideos.map((video) => (
               <div
                 key={video.id}
@@ -420,13 +363,35 @@ export function AzwLyricsPlaylistsContent() {
           </div>
         </div>
 
+        </>
+        )}
+
+        {activeTab === "playlists" && (
         <div className="rounded-xl bg-white p-4 shadow-lg dark:bg-gray-800">
-          <h2 className="mb-3 text-base font-semibold text-zinc-900 dark:text-zinc-100">Playlists</h2>
-          <div className="grid max-h-[min(50vh,28rem)] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+          <div className="mb-3 flex items-center gap-2">
+            <input
+              type="text"
+              placeholder="Search playlists…"
+              value={playlistFilter}
+              onChange={(e) => setPlaylistFilter(e.target.value)}
+              className="min-w-0 flex-1 rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+            <button
+              type="button"
+              onClick={openAddPlaylist}
+              className="shrink-0 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              + Add playlist
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {filteredPlaylists.map((playlist) => (
               <div
                 key={playlist.id}
-                onClick={() => setSelectedPlaylist(playlist)}
+                onClick={() => {
+                  setSelectedPlaylist(playlist);
+                  setActiveTab("videos");
+                }}
                 className={`min-w-0 cursor-pointer rounded-lg p-3 transition-colors ${
                   selectedPlaylist?.id === playlist.id
                     ? "bg-blue-600 text-white"
@@ -460,6 +425,7 @@ export function AzwLyricsPlaylistsContent() {
             )}
           </div>
         </div>
+        )}
       </div>
 
       <RightDrawer open={playlistDrawerOpen} onClose={() => setPlaylistDrawerOpen(false)} title={editingPlaylist ? "Edit playlist" : "New playlist"}>

@@ -35,6 +35,7 @@ export interface OpsGuardianIssueApi {
   title: string;
   description: string | null;
   priority: IssuePriority;
+  position: number;
   created_at: string;
   updated_at: string;
   project: OpsGuardianIssueProjectApi;
@@ -160,17 +161,17 @@ export async function updateIssue(
   return parseOrThrow(response, "Failed to update issue");
 }
 
-export async function moveIssueCategory(
+export async function reorderIssues(
   token: string,
-  issueId: number,
-  categoryId: number | null
-): Promise<OpsGuardianIssueApi> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ops-guardian/issues/${issueId}/category`, {
+  categoryId: number | null,
+  issueIds: number[]
+): Promise<OpsGuardianIssueApi[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/ops-guardian/issues/reorder`, {
     method: "PATCH",
     headers: authJsonHeaders(token),
-    body: JSON.stringify({ category_id: categoryId }),
+    body: JSON.stringify({ category_id: categoryId, issue_ids: issueIds }),
   });
-  return parseOrThrow(response, "Failed to move issue");
+  return parseOrThrow(response, "Failed to reorder issues");
 }
 
 export async function deleteIssue(token: string, issueId: number): Promise<void> {

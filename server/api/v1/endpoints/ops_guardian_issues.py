@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from api.v1.endpoints.auth import require_groups
@@ -8,12 +9,12 @@ from models.ops_guardian_project import OpsGuardianProject
 from models.user import User
 from schemas.ops_guardian_issue import (
     OpsGuardianIssueCategoryIn,
-    OpsGuardianIssueCategoryMove,
     OpsGuardianIssueCategoryOut,
     OpsGuardianIssueCommentIn,
     OpsGuardianIssueCommentOut,
     OpsGuardianIssueCreate,
     OpsGuardianIssueOut,
+    OpsGuardianIssueReorder,
     OpsGuardianIssueUpdate,
 )
 
@@ -52,6 +53,15 @@ def _get_category(db: Session, category_id: int) -> OpsGuardianIssueCategory:
     if not category:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Category not found")
     return category
+
+
+def _next_position_in_category(db: Session, category_id: int | None) -> int:
+    max_position = (
+        db.query(func.max(OpsGuardianIssue.position))
+        .filter(OpsGuardianIssue.category_id == category_id)
+        .scalar()
+    )
+    return (max_position or 0) + 1 if max_position is not None else 0
 
 
 # --- Categories ---
@@ -182,6 +192,7 @@ async def create_issue(
         title=title,
         description=(body.description or "").strip() or None,
         priority=body.priority,
+        position=_next_position_in_category(db, body.category_id),
         project_id=body.project_id,
         category_id=body.category_id,
         assignee_user_id=body.assignee_user_id,
@@ -207,6 +218,9 @@ async def update_issue(
     if body.category_id is not None:
         _get_category(db, body.category_id)
 
+    if body.category_id != row.category_id:
+        row.position = _next_position_in_category(db, body.category_id)
+
     row.title = title
     row.description = (body.description or "").strip() or None
     row.priority = body.priority
@@ -217,19 +231,33 @@ async def update_issue(
     return _get_issue(db, row.id)
 
 
-@router.patch("/{issue_id}/category", response_model=OpsGuardianIssueOut)
-async def move_issue_category(
-    issue_id: int,
-    body: OpsGuardianIssueCategoryMove,
+@router.patch("/reorder", response_model=list[OpsGuardianIssueOut])
+async def reorder_issues(
+    body: OpsGuardianIssueReorder,
     current_user: User = Depends(require_groups("admin")),
     db: Session = Depends(get_db),
 ):
-    row = _get_issue(db, issue_id)
     if body.category_id is not None:
         _get_category(db, body.category_id)
-    row.category_id = body.category_id
+
+    rows = db.query(OpsGuardianIssue).filter(OpsGuardianIssue.id.in_(body.issue_ids)).all()
+    rows_by_id = {row.id: row for row in rows}
+    missing = [issue_id for issue_id in body.issue_ids if issue_id not in rows_by_id]
+    if missing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Issue(s) not found: {missing}")
+
+    for position, issue_id in enumerate(body.issue_ids):
+        row = rows_by_id[issue_id]
+        row.category_id = body.category_id
+        row.position = position
     db.commit()
-    return _get_issue(db, row.id)
+
+    return (
+        _issue_query(db)
+        .filter(OpsGuardianIssue.id.in_(body.issue_ids))
+        .order_by(OpsGuardianIssue.position)
+        .all()
+    )
 
 
 @router.delete("/{issue_id}", status_code=status.HTTP_204_NO_CONTENT)

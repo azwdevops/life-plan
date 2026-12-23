@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,7 @@ class IdeaStoreOut(BaseModel):
 
 class IdeaCategoryCreate(BaseModel):
     name: str = Field(..., max_length=256)
+    client_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class IdeaCategoryPatch(BaseModel):
@@ -33,16 +34,9 @@ class IdeaCategoryPatch(BaseModel):
 class IdeaCreate(BaseModel):
     content: str
     category_ids: List[str] = Field(default_factory=list)
+    client_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class IdeaPatch(BaseModel):
     content: str
     category_ids: List[str] = Field(default_factory=list)
-
-
-class IdeaImportBookIdeasRequest(BaseModel):
-    category_id: str = Field(..., max_length=64)
-
-
-class IdeaImportBookIdeasResponse(BaseModel):
-    imported_count: int

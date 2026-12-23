@@ -8,12 +8,10 @@ import { DropdownMenu } from "@/components/DropdownMenu";
 import { Dialog } from "@/components/Dialog";
 import { TiptapRichTextEditor } from "@/components/editor/TiptapRichTextEditor";
 import { useAuth } from "@/lib/hooks/use-auth";
-import { getCurrentUser } from "@/lib/api/auth";
 import {
   deleteIdea,
   deleteIdeaCategory,
   fetchIdeaStore,
-  importBookIdeas,
   patchIdea,
   patchIdeaCategory,
   postIdea,
@@ -250,6 +248,10 @@ function IdeaRow({
 }) {
   const preview = useMemo(() => stripHtml(idea.content) || "(empty)", [idea.content]);
 
+  const handleCopy = () => {
+    void navigator.clipboard.writeText(preview);
+  };
+
   return (
     <div className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900">
       <div className="min-w-0 flex-1 space-y-1">
@@ -262,6 +264,7 @@ function IdeaRow({
         items={[
           { label: "View", onClick: onView },
           { label: "Edit", onClick: onEdit },
+          { label: "Copy", onClick: handleCopy },
           { label: "Delete", onClick: onDeleteClick, danger: true },
         ]}
       />
@@ -542,123 +545,6 @@ function ManageCategoriesDrawer({
   );
 }
 
-function ImportBookIdeasDialog({
-  open,
-  onClose,
-  categories,
-  onCreateCategory,
-  onImport,
-}: {
-  open: boolean;
-  onClose: () => void;
-  categories: IdeaCategoryApi[];
-  onCreateCategory: (name: string) => Promise<IdeaCategoryApi>;
-  onImport: (categoryId: string) => Promise<number>;
-}) {
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setSelectedId(categories[0]?.id ?? "");
-      setNewCategoryName("");
-      setError(null);
-      setResult(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      let categoryId = selectedId;
-      if (!categoryId) {
-        const name = newCategoryName.trim();
-        if (!name) {
-          setError("Pick or create a category first.");
-          setBusy(false);
-          return;
-        }
-        const created = await onCreateCategory(name);
-        categoryId = created.id;
-      }
-      const count = await onImport(categoryId);
-      setResult(count);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to import book ideas");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog isOpen={open} onClose={onClose} title="Import book ideas" size="sm">
-      <div className="space-y-4">
-        {result != null ? (
-          <p className="text-sm text-zinc-700 dark:text-zinc-300">
-            Imported {result} idea{result === 1 ? "" : "s"}. Your existing book ideas are
-            untouched.
-          </p>
-        ) : (
-          <>
-            <p className="text-sm text-zinc-600 dark:text-zinc-300">
-              Copy every existing book idea in here, tagged with the category below.
-            </p>
-            {categories.length > 0 ? (
-              <select
-                value={selectedId}
-                onChange={(e) => setSelectedId(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-                <option value="">+ Create new category…</option>
-              </select>
-            ) : null}
-            {!selectedId ? (
-              <input
-                type="text"
-                autoFocus={categories.length > 0}
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="New category name, e.g. Book"
-                className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100"
-              />
-            ) : null}
-            {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
-          </>
-        )}
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            {result != null ? "Close" : "Cancel"}
-          </button>
-          {result == null ? (
-            <button
-              type="button"
-              onClick={() => void run()}
-              disabled={busy}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-            >
-              {busy ? "Importing…" : "Import"}
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
 export function IdeasDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { token } = useAuth();
   const queryClient = useQueryClient();
@@ -668,7 +554,6 @@ export function IdeasDrawer({ open, onClose }: { open: boolean; onClose: () => v
   const [editingIdea, setEditingIdea] = useState<IdeaApi | null>(null);
   const [deletingIdea, setDeletingIdea] = useState<IdeaApi | null>(null);
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const [ideaSearch, setIdeaSearch] = useState("");
   const [debouncedIdeaSearch, setDebouncedIdeaSearch] = useState("");
   const [categorySearch, setCategorySearch] = useState("");
@@ -741,16 +626,6 @@ export function IdeasDrawer({ open, onClose }: { open: boolean; onClose: () => v
   useEffect(() => {
     if (!categoryDropdownOpen) setCategorySearch("");
   }, [categoryDropdownOpen]);
-
-  const meQuery = useQuery({
-    queryKey: ["auth-me", token],
-    queryFn: () => {
-      if (!token) throw new Error("Not authenticated");
-      return getCurrentUser(token);
-    },
-    enabled: !!token && open,
-  });
-  const hasBookIdeasBook = Boolean(meQuery.data?.book_ideas_book_id);
 
   const storeQuery = useQuery({
     queryKey: ["idea-store", token],
@@ -825,12 +700,6 @@ export function IdeasDrawer({ open, onClose }: { open: boolean; onClose: () => v
     await deleteIdea(token!, deletingIdea.id);
     setDeletingIdea(null);
     await invalidate();
-  };
-
-  const runImport = async (categoryId: string) => {
-    const result = await importBookIdeas(token!, categoryId);
-    await invalidate();
-    return result.imported_count;
   };
 
   const headerActions = (
@@ -943,15 +812,6 @@ export function IdeasDrawer({ open, onClose }: { open: boolean; onClose: () => v
       >
         Manage categories
       </button>
-      {hasBookIdeasBook ? (
-        <button
-          type="button"
-          onClick={() => setImportOpen(true)}
-          className="shrink-0 rounded-md border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        >
-          Import book ideas
-        </button>
-      ) : null}
       <button
         type="button"
         onClick={() => setAddOpen(true)}
@@ -1022,14 +882,6 @@ export function IdeasDrawer({ open, onClose }: { open: boolean; onClose: () => v
         }}
         onRename={renameCategory}
         onDelete={removeCategory}
-      />
-
-      <ImportBookIdeasDialog
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        categories={categories}
-        onCreateCategory={createCategory}
-        onImport={runImport}
       />
 
       <Dialog

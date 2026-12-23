@@ -13,6 +13,9 @@ import { AzwLyricsLyricsForm } from "./AzwLyricsLyricsForm";
 import { AzwLyricsResetLabelDrawer } from "./AzwLyricsResetLabelDrawer";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { HeaderTimeTracker } from "@/components/HeaderTimeTracker";
+import { HeaderCountdownTimer } from "@/components/HeaderCountdownTimer";
+import { HeaderDailyProductiveList } from "@/components/HeaderDailyProductiveList";
+import { QuickTrackerDrawer, QuickTrackerTriggerIcon } from "@/components/QuickTrackerDrawer";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";
 
 const LYRICS_FILTER_DEBOUNCE_MS = 400;
@@ -87,6 +90,7 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isChangeBlogOpen, setIsChangeBlogOpen] = useState(false);
   const [isResetLabelOpen, setIsResetLabelOpen] = useState(false);
+  const [quickTrackerDrawerOpen, setQuickTrackerDrawerOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -282,15 +286,27 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
 
         <AzwLyricsAppSwitcher />
 
-        {user && showHeaderTimeTracker && (
-          <div className="flex-shrink-0">
-            <HeaderTimeTracker inline />
-          </div>
-        )}
-
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-3 lg:gap-4">
+          {user && showHeaderTimeTracker && (
+            <div className="flex shrink-0 items-center gap-3 lg:gap-4">
+              <div className="flex items-center gap-1.5">
+                <HeaderTimeTracker inline />
+                <button
+                  type="button"
+                  onClick={() => setQuickTrackerDrawerOpen(true)}
+                  aria-label="Resume tracking a project"
+                  title="Resume tracking a project"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  <QuickTrackerTriggerIcon className="h-4 w-4" />
+                </button>
+              </div>
+              <HeaderDailyProductiveList />
+              <HeaderCountdownTimer inline />
+            </div>
+          )}
           {isLabelSongsPage && (
-            <div className="flex items-stretch gap-1.5">
+            <div className="flex min-w-0 flex-1 items-stretch gap-1.5">
               <div className="min-w-0 flex-1">
                 <SearchableSelect
                   value={labelSongsLabelId}
@@ -315,7 +331,7 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
           )}
 
           {isLyricsListPage && (
-            <div className="flex items-stretch gap-1.5">
+            <div className="flex min-w-0 flex-1 items-stretch gap-1.5">
               <input
                 type="text"
                 value={filterInput}
@@ -337,12 +353,12 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
               value={filterInput}
               onChange={handleFilterChange}
               placeholder="Search title or lyrics…"
-              className="h-9 w-full min-w-0 rounded-md border border-zinc-300 px-2.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              className="h-9 w-full min-w-0 flex-1 rounded-md border border-zinc-300 px-2.5 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
             />
           )}
 
           {isRecordingsPage && (
-            <div className="flex items-stretch gap-1.5">
+            <div className="flex min-w-0 flex-1 items-stretch gap-1.5">
               <div className="w-28 flex-shrink-0">
                 <SearchableSelect
                   value={statusFromUrl}
@@ -363,7 +379,7 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
           )}
 
           {isSearchPage && (
-            <div className="flex items-stretch gap-1.5">
+            <div className="flex min-w-0 flex-1 items-stretch gap-1.5">
               <input
                 type="text"
                 value={searchInput}
@@ -385,12 +401,6 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
                 {sendIcon}
               </button>
             </div>
-          )}
-
-          {!isLabelSongsPage && !isLyricsListPage && !isAllLyricsPage && !isRecordingsPage && !isSearchPage && (
-            <span className="block truncate text-center text-sm font-medium text-zinc-600 dark:text-zinc-300">
-              {activeBlog?.name}
-            </span>
           )}
         </div>
 
@@ -472,6 +482,8 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
       </header>
 
       <AzwLyricsChangeBlogDialog isOpen={isChangeBlogOpen} onClose={() => setIsChangeBlogOpen(false)} />
+
+      <QuickTrackerDrawer open={quickTrackerDrawerOpen} onClose={() => setQuickTrackerDrawerOpen(false)} />
 
       {activeBlog && (
         <AzwLyricsLyricsForm open={isAddLyricsOpen} onClose={closeAddLyrics} blogId={activeBlog.id} labels={labels} lyrics={null} />
@@ -577,27 +589,6 @@ export function AzwLyricsLayout({ children }: { children: ReactNode }) {
             </Suspense>
           </main>
         </div>
-
-        <style jsx global>{`
-          .azw-lyrics-scope ::-webkit-scrollbar {
-            width: 5px;
-            height: 5px;
-          }
-          .azw-lyrics-scope ::-webkit-scrollbar-track {
-            background: transparent;
-          }
-          .azw-lyrics-scope ::-webkit-scrollbar-thumb {
-            background: #3b82f6;
-            border-radius: 9999px;
-          }
-          .azw-lyrics-scope ::-webkit-scrollbar-thumb:hover {
-            background: #2563eb;
-          }
-          .azw-lyrics-scope * {
-            scrollbar-width: thin;
-            scrollbar-color: #3b82f6 transparent;
-          }
-        `}</style>
       </AzwLyricsAddLyricsProvider>
     </AzwLyricsBlogProvider>
   );
