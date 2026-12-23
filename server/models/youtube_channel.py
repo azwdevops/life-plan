@@ -75,6 +75,7 @@ class YoutubeChannel(Base):
     )
     youtube_channel_id = Column(String(64), nullable=False, index=True)
     title = Column(String(255), nullable=False)
+    display_name = Column(String(255), nullable=True)
     thumbnail_url = Column(Text, nullable=True)
     # No public API reports monetization status - manually toggled, off by default.
     is_monetized = Column(Boolean, nullable=False, default=False)

@@ -20,6 +20,7 @@ export interface YoutubeChannel {
   account_id: number;
   youtube_channel_id: string;
   title: string;
+  display_name: string | null;
   thumbnail_url: string | null;
   is_monetized: boolean;
   estimated_rpm: number | null;
@@ -29,6 +30,10 @@ export interface YoutubeChannel {
   latest_stat: YoutubeChannelStat | null;
   created_at: string;
   updated_at: string | null;
+}
+
+export function youtubeChannelName(channel: Pick<YoutubeChannel, "title" | "display_name">): string {
+  return channel.display_name?.trim() || channel.title;
 }
 
 export interface YoutubeAccount {
@@ -44,6 +49,7 @@ export interface YoutubeChannelUpdate {
   estimated_rpm?: number | null;
   is_paused?: boolean;
   include_in_earnings?: boolean;
+  display_name?: string | null;
 }
 
 export interface YoutubeAccountUpdate {

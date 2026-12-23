@@ -6,6 +6,7 @@ import { RightDrawer } from "@/components/RightDrawer";
 import { useAuth } from "@/lib/hooks/use-auth";
 import {
   getYoutubeAccounts,
+  youtubeChannelName,
   getYoutubePostingTimes,
   getYoutubeUploadLogs,
   updateYoutubeChannel,
@@ -440,7 +441,7 @@ function ChannelPostingRow({
         ) : (
           <div className="h-8 w-8 shrink-0 rounded-full bg-zinc-200 dark:bg-zinc-700" />
         )}
-        <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{channel.title}</p>
+        <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{youtubeChannelName(channel)}</p>
       </div>
       <div className="w-28 shrink-0">
         {uploadedOnDate ? (
@@ -512,7 +513,7 @@ function PausedChannelRow({ channel, token }: { channel: YoutubeChannel; token: 
         <div className="h-8 w-8 shrink-0 rounded-full bg-zinc-200 dark:bg-zinc-700" />
       )}
       <p className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-500 dark:text-zinc-400">
-        {channel.title}
+        {youtubeChannelName(channel)}
       </p>
       <span className="shrink-0 rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
         Paused
@@ -610,7 +611,7 @@ export function ChannelsDrawer({ open, onClose }: { open: boolean; onClose: () =
   const editingTimeTarget: EditingTimeTarget | null = editingTimeChannel
     ? {
         id: editingTimeChannel.id,
-        name: editingTimeChannel.title,
+        name: youtubeChannelName(editingTimeChannel),
         startTime: entriesByChannel.get(editingTimeChannel.id)?.start_time ?? null,
         endTime: entriesByChannel.get(editingTimeChannel.id)?.end_time ?? null,
       }

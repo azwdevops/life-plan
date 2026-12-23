@@ -55,6 +55,7 @@ def _channel_to_out(channel: YoutubeChannel) -> YoutubeChannelOut:
         account_id=channel.account_id,
         youtube_channel_id=channel.youtube_channel_id,
         title=channel.title,
+        display_name=channel.display_name,
         thumbnail_url=channel.thumbnail_url,
         is_monetized=channel.is_monetized,
         estimated_rpm=channel.estimated_rpm,
@@ -352,6 +353,9 @@ async def update_channel(
         channel.is_paused = bool(patch["is_paused"])
     if "include_in_earnings" in patch and patch["include_in_earnings"] is not None:
         channel.include_in_earnings = bool(patch["include_in_earnings"])
+    if "display_name" in patch:
+        cleaned = (patch["display_name"] or "").strip()
+        channel.display_name = cleaned[:255] or None
     db.commit()
     db.refresh(channel)
     return _channel_to_out(channel)

@@ -28,6 +28,7 @@ class YoutubeChannelOut(BaseModel):
     account_id: int
     youtube_channel_id: str
     title: str
+    display_name: Optional[str] = None
     thumbnail_url: Optional[str] = None
     is_monetized: bool
     estimated_rpm: Optional[float] = None
@@ -61,6 +62,7 @@ class YoutubeChannelUpdate(BaseModel):
     estimated_rpm: Optional[float] = None
     is_paused: Optional[bool] = None
     include_in_earnings: Optional[bool] = None
+    display_name: Optional[str] = None
 
 
 class YoutubeAccountUpdate(BaseModel):

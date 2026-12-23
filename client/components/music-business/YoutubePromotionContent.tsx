@@ -7,7 +7,7 @@ import { Dialog } from "@/components/Dialog";
 import { RightDrawer } from "@/components/RightDrawer";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { useAuth } from "@/lib/hooks/use-auth";
-import { getYoutubeAccounts, type YoutubeChannel } from "@/lib/api/youtube";
+import { getYoutubeAccounts, youtubeChannelName, type YoutubeChannel } from "@/lib/api/youtube";
 import {
   createPromotion,
   createPromotionType,
@@ -310,7 +310,7 @@ function AddPromotionDrawer({
     }));
   const channelOptions = channels
     .filter((c) => !promotedChannelIds.has(c.id))
-    .map((c) => ({ value: c.id, label: c.title }));
+    .map((c) => ({ value: c.id, label: youtubeChannelName(c), searchText: c.title }));
 
   const pastedId = kind === "url" ? extractYoutubeId(targetUrl) : null;
   const urlAlreadyAdded =
@@ -692,7 +692,11 @@ export function YoutubePromotionContent() {
     },
   });
 
-  const channelOptions = channels.map((c) => ({ value: c.id, label: c.title }));
+  const channelOptions = channels.map((c) => ({
+    value: c.id,
+    label: youtubeChannelName(c),
+    searchText: c.title,
+  }));
   const promotes = promotionsQuery.data?.promotes ?? [];
   const promotedIn = promotionsQuery.data?.promoted_in ?? [];
   const channelPromotedIn = channelPromotedInQuery.data ?? [];

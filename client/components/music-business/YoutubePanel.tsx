@@ -17,6 +17,7 @@ import {
   syncYoutubeChannel,
   updateYoutubeAccount,
   updateYoutubeChannel,
+  youtubeChannelName,
   type YoutubeAccount,
   type YoutubeChannel,
 } from "@/lib/api/youtube";
@@ -446,7 +447,7 @@ function ChannelCardMobile({
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{channel.title}</h3>
+          <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{youtubeChannelName(channel)}</h3>
           {formatSyncedAt(c.stat?.synced_at) && (
             <p className="truncate text-[11px] font-medium text-blue-600 dark:text-blue-400">
               {formatSyncedAt(c.stat?.synced_at)}
@@ -569,7 +570,7 @@ function ChannelTableRow({
               </div>
             )}
             <div className="min-w-0">
-              <span className="block truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{channel.title}</span>
+              <span className="block truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{youtubeChannelName(channel)}</span>
               {formatSyncedAt(c.stat?.synced_at) && (
                 <span className="block truncate text-[11px] font-medium text-blue-600 dark:text-blue-400">
                   {formatSyncedAt(c.stat?.synced_at)}
@@ -781,7 +782,7 @@ function GroupAccountsDrawer({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold text-zinc-900 dark:text-zinc-100">
                       {account.channels.length > 0
-                        ? account.channels.map((channel) => channel.title).join(", ")
+                        ? account.channels.map((channel) => youtubeChannelName(channel)).join(", ")
                         : "No channels"}
                     </span>
                     <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">
@@ -815,6 +816,86 @@ function GroupAccountsDrawer({
   );
 }
 
+function ChannelDisplayNameDrawer({
+  open,
+  onClose,
+  token,
+  channel,
+}: {
+  open: boolean;
+  onClose: () => void;
+  token: string;
+  channel: YoutubeChannel;
+}) {
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(channel.display_name ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      setValue(channel.display_name ?? "");
+      setError(null);
+    }
+    wasOpen.current = open;
+  }, [open, channel.display_name]);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await updateYoutubeChannel(token, channel.id, { display_name: value.trim() || null });
+      await queryClient.invalidateQueries({ queryKey: ["youtube-accounts", token] });
+      await queryClient.invalidateQueries({ queryKey: ["youtube-promotion-video"] });
+      await queryClient.invalidateQueries({ queryKey: ["youtube-promotion-all-videos"] });
+      await queryClient.invalidateQueries({ queryKey: ["youtube-promotion-channel-promoted-in"] });
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save display name");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <RightDrawer open={open} onClose={onClose} title="Display name" width="sm" stackLevel={1}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div>
+          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Display name
+          </label>
+          <input
+            type="text"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder={channel.title}
+            maxLength={255}
+            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+          />
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            YouTube name: {channel.title}. Leave empty to use it.
+          </p>
+        </div>
+        {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </form>
+    </RightDrawer>
+  );
+}
+
 // Shared "Disconnect"/"Group with another account" menu + dialogs for one
 // account - rendered once in the mobile section header and once in the
 // desktop group header row, each keeping its own open/confirm state.
@@ -832,6 +913,7 @@ function AccountActionsMenu({
   const queryClient = useQueryClient();
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [groupDrawerOpen, setGroupDrawerOpen] = useState(false);
+  const [displayNameOpen, setDisplayNameOpen] = useState(false);
 
   const handleDisconnect = async () => {
     await disconnectYoutubeAccount(token, account.id);
@@ -853,6 +935,10 @@ function AccountActionsMenu({
       <DropdownMenu
         menuButtonAriaLabel={`Actions for ${account.google_email}`}
         items={[
+          {
+            label: channel.display_name ? "Edit display name" : "Set display name",
+            onClick: () => setDisplayNameOpen(true),
+          },
           {
             label: channel.include_in_earnings === false ? "Include in earnings" : "Exclude from earnings",
             onClick: () => void handleToggleEarnings(),
@@ -893,6 +979,12 @@ function AccountActionsMenu({
           </div>
         </div>
       </Dialog>
+      <ChannelDisplayNameDrawer
+        open={displayNameOpen}
+        onClose={() => setDisplayNameOpen(false)}
+        token={token}
+        channel={channel}
+      />
       <GroupAccountsDrawer
         open={groupDrawerOpen}
         onClose={() => setGroupDrawerOpen(false)}

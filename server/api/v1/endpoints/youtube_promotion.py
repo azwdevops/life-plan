@@ -55,7 +55,7 @@ def _parse_dt(value: Optional[str]) -> Optional[datetime]:
 
 def _video_channel_title(video: YoutubeVideo) -> Optional[str]:
     if video.channel is not None:
-        return video.channel.title
+        return video.channel.display_name or video.channel.title
     return video.external_channel_title
 
 
@@ -114,9 +114,9 @@ def _target_out(p: YoutubePromotion) -> PromotionTargetOut:
             kind="channel",
             id=c.id,
             youtube_id=c.youtube_channel_id,
-            title=c.title,
+            title=c.display_name or c.title,
             thumbnail_url=c.thumbnail_url,
-            subtitle=None,
+            subtitle=c.title if c.display_name and c.display_name != c.title else None,
             url=_channel_url(c.youtube_channel_id),
         )
     e = p.target_external_channel
@@ -163,10 +163,11 @@ def _target_options():
             YoutubeVideo.external_channel_title,
         )
         .joinedload(YoutubeVideo.channel)
-        .load_only(YoutubeChannel.title),
+        .load_only(YoutubeChannel.title, YoutubeChannel.display_name),
         joinedload(YoutubePromotion.target_channel).load_only(
             YoutubeChannel.youtube_channel_id,
             YoutubeChannel.title,
+            YoutubeChannel.display_name,
             YoutubeChannel.thumbnail_url,
         ),
         joinedload(YoutubePromotion.target_external_channel).load_only(
@@ -188,7 +189,7 @@ def _source_options():
             YoutubeVideo.external_channel_title,
         )
         .joinedload(YoutubeVideo.channel)
-        .load_only(YoutubeChannel.title),
+        .load_only(YoutubeChannel.title, YoutubeChannel.display_name),
     )
 
 
@@ -331,7 +332,11 @@ async def list_all_videos(
             YoutubeVideo.youtube_video_id,
             YoutubeVideo.title,
             YoutubeVideo.channel_id,
-            func.coalesce(YoutubeChannel.title, YoutubeVideo.external_channel_title),
+            func.coalesce(
+                YoutubeChannel.display_name,
+                YoutubeChannel.title,
+                YoutubeVideo.external_channel_title,
+            ),
         )
         .outerjoin(YoutubeChannel, YoutubeChannel.id == YoutubeVideo.channel_id)
         .filter(YoutubeVideo.user_id == current_user.id)
