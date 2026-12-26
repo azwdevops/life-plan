@@ -9,6 +9,7 @@ import type {
   Playlist,
   Task,
   TaskTemplate,
+  Tune,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
 
@@ -25,6 +26,7 @@ const IDEAS_KEY = 'lifeplan:ideas';
 const IDEA_CATEGORIES_KEY = 'lifeplan:idea_categories';
 const IDEA_PENDING_DELETES_KEY = 'lifeplan:idea_pending_deletes';
 const IDEA_LAST_SYNCED_KEY = 'lifeplan:idea_last_synced';
+const TUNES_KEY = 'lifeplan:tunes';
 
 export interface TrackPlayState {
   lastPositionSeconds: number;
@@ -156,4 +158,13 @@ export async function saveAuthToken(token: string): Promise<void> {
 
 export async function clearAuthToken(): Promise<void> {
   await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+export async function loadTunes(): Promise<Tune[]> {
+  const raw = await AsyncStorage.getItem(TUNES_KEY);
+  return raw ? (JSON.parse(raw) as Tune[]) : [];
+}
+
+export async function saveTunes(tunes: Tune[]): Promise<void> {
+  await AsyncStorage.setItem(TUNES_KEY, JSON.stringify(tunes));
 }

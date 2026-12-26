@@ -31,6 +31,10 @@ interface SearchableSelectProps {
    * when-no-exact-match: show Create when the typed text is non-empty and no option label equals it (case-insensitive), even if there are partial matches.
    */
   creatableMode?: "when-no-results" | "when-no-exact-match";
+  /**
+   * Always list the Create option as the first entry (even before anything is typed), followed by the existing options. It is hidden only when the typed text exactly matches an existing option. Overrides `creatableMode`.
+   */
+  createNewFirst?: boolean;
 }
 
 export function SearchableSelect({
@@ -45,6 +49,7 @@ export function SearchableSelect({
   createNewLabel,
   allowClear = false,
   creatableMode = "when-no-results",
+  createNewFirst = false,
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -101,10 +106,42 @@ export function SearchableSelect({
 
   const showCreateNew =
     !!onCreateNew &&
-    trimmedSearch.length > 0 &&
-    (creatableMode === "when-no-exact-match"
+    (createNewFirst
       ? !exactLabelMatch
-      : filteredOptions.length === 0);
+      : trimmedSearch.length > 0 &&
+        (creatableMode === "when-no-exact-match" ? !exactLabelMatch : filteredOptions.length === 0));
+  const createFirst = showCreateNew && createNewFirst;
+  const optionOffset = createFirst ? 1 : 0;
+  const createIndex = createFirst ? 0 : filteredOptions.length;
+
+  const runCreateNew = () => {
+    if (!onCreateNew) return;
+    onCreateNew(effectiveSearch);
+    setIsOpen(false);
+    setHasTyped(false);
+    setFocusedIndex(-1);
+  };
+
+  const createNewOption = (
+    <li
+      role="option"
+      onClick={runCreateNew}
+      onMouseEnter={() => setFocusedIndex(createIndex)}
+      className={`cursor-pointer rounded-md px-3 py-2 text-sm transition-colors ${
+        focusedIndex === createIndex
+          ? "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-100"
+          : "text-green-700 hover:bg-green-50 dark:text-green-400 dark:hover:bg-green-900/20"
+      }`}
+    >
+      <span className="font-medium">
+        {createNewLabel
+          ? createNewLabel(effectiveSearch)
+          : effectiveSearch
+            ? `Create "${effectiveSearch}"`
+            : "Create new"}
+      </span>
+    </li>
+  );
 
   // Update dropdown position when opened
   useEffect(() => {
@@ -197,16 +234,13 @@ export function SearchableSelect({
         setFocusedIndex((prev) => (prev > 0 ? prev - 1 : -1));
       } else if (e.key === "Enter" && focusedIndex >= 0) {
         e.preventDefault();
-        if (focusedIndex < filteredOptions.length) {
-          const option = filteredOptions[focusedIndex];
+        if (showCreateNew && focusedIndex === createIndex) {
+          runCreateNew();
+        } else {
+          const option = filteredOptions[focusedIndex - optionOffset];
           if (option) {
             handleSelect(option.value);
           }
-        } else if (showCreateNew && onCreateNew) {
-          onCreateNew(effectiveSearch);
-          setIsOpen(false);
-          setHasTyped(false);
-          setFocusedIndex(-1);
         }
       } else if (e.key === "Escape") {
         setIsOpen(false);
@@ -353,7 +387,10 @@ export function SearchableSelect({
               </li>
             ) : (
               <>
-                {filteredOptions.map((option, index) => (
+                {createFirst && createNewOption}
+                {filteredOptions.map((option, optionIdx) => {
+                  const index = optionIdx + optionOffset;
+                  return (
                   <li
                     key={String(option.value)}
                     role="option"
@@ -370,30 +407,9 @@ export function SearchableSelect({
                   >
                     {option.label}
                   </li>
-                ))}
-                {showCreateNew && (
-                  <li
-                    role="option"
-                    onClick={() => {
-                      if (onCreateNew) {
-                        onCreateNew(effectiveSearch);
-                        setIsOpen(false);
-                        setHasTyped(false);
-                        setFocusedIndex(-1);
-                      }
-                    }}
-                    onMouseEnter={() => setFocusedIndex(filteredOptions.length)}
-                    className={`cursor-pointer rounded-md px-3 py-2 text-sm transition-colors ${
-                      focusedIndex === filteredOptions.length
-                        ? "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-100"
-                        : "text-green-700 hover:bg-green-50 dark:text-green-400 dark:hover:bg-green-900/20"
-                    }`}
-                  >
-                    <span className="font-medium">
-                      {createNewLabel ? createNewLabel(effectiveSearch) : `Create "${effectiveSearch}"`}
-                    </span>
-                  </li>
-                )}
+                  );
+                })}
+                {showCreateNew && !createFirst && createNewOption}
               </>
             )}
           </ul>

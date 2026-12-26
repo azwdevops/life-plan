@@ -15,6 +15,7 @@ import {
   getLedgerItems,
   createLedgerItem,
   updateLedgerItem,
+  bulkUpdateLedgerItemsAvoidable,
   deleteLedgerItem,
   LedgerCreate,
   ParentLedgerGroupCreate,
@@ -159,6 +160,19 @@ export function useUpdateLedgerItem() {
       queryClient.invalidateQueries({ queryKey: ["item-report"] });
       queryClient.invalidateQueries({ queryKey: ["trial-balance"] });
       queryClient.invalidateQueries({ queryKey: ["ledger-report"] });
+    },
+  });
+}
+
+export function useBulkUpdateItemsAvoidable() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (changes: { id: number; is_avoidable: boolean }[]) =>
+      bulkUpdateLedgerItemsAvoidable(token!, changes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ledgerItems"] });
     },
   });
 }

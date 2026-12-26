@@ -38,3 +38,8 @@ export function subscribeToPlaybackErrors(onError: (message: string) => void): (
     sub2.remove();
   };
 }
+
+export function subscribeToPlaybackEnd(onEnd: () => void): () => void {
+  const sub = TrackPlayer.addEventListener(Event.PlaybackQueueEnded, onEnd);
+  return () => sub.remove();
+}

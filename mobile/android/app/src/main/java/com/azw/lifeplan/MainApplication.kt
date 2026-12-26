@@ -17,6 +17,7 @@ class MainApplication : Application(), ReactApplication {
           add(AudioSchedulePackage())
           add(TaskReminderPackage())
           add(SoundRecorderPackage())
+          add(TuneRecorderPackage())
           add(FolderPlaylistPackage())
         },
     )

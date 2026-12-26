@@ -48,6 +48,7 @@ export interface LedgerItem {
   name: string;
   ledger_id: number;
   is_active: boolean;
+  is_avoidable: boolean;
   created_at: string;
   ledger?: Ledger;
 }
@@ -55,6 +56,7 @@ export interface LedgerItem {
 export interface LedgerItemCreate {
   name: string;
   ledger_id: number;
+  is_avoidable?: boolean;
 }
 
 export interface ParentLedgerGroupCreate {
@@ -373,6 +375,36 @@ export async function updateLedgerItem(
   if (!response.ok) {
     const error = await response.json();
     throw new Error(error.detail || "Failed to update item");
+  }
+
+  return response.json();
+}
+
+export interface LedgerItemAvoidableChange {
+  id: number;
+  is_avoidable: boolean;
+}
+
+export async function bulkUpdateLedgerItemsAvoidable(
+  token: string,
+  changes: LedgerItemAvoidableChange[]
+): Promise<LedgerItem[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/accounts/ledger-items/avoidable`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ changes }),
+  });
+
+  if (handleApiResponse(response)) {
+    throw new Error("Unauthorized");
+  }
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.detail || "Failed to save changes");
   }
 
   return response.json();

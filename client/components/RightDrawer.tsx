@@ -13,6 +13,8 @@ interface RightDrawerProps {
   /** Optional full-width row below the title/actions row, still inside the non-scrolling header (e.g. search inputs + a table header that must align with the body below). Padded to match the body's own horizontal padding. */
   subHeader?: ReactNode;
   children: ReactNode;
+  /** Optional non-scrolling bar pinned flush to the bottom edge of the drawer (e.g. Save / Discard buttons). */
+  footer?: ReactNode;
   /** @default "4xl" */
   width?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "6xl" | "full";
   /** Set to 1+ when this drawer can open on top of another already-open drawer, so z-index and Escape-to-close stack correctly. @default 0 */
@@ -52,6 +54,7 @@ export function RightDrawer({
   actions,
   subHeader,
   children,
+  footer,
   width = "4xl",
   stackLevel = 0,
 }: RightDrawerProps) {
@@ -138,6 +141,11 @@ export function RightDrawer({
           {subHeader ? <div className="px-3 pb-2">{subHeader}</div> : null}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div>
+        {footer ? (
+          <div className="shrink-0 border-t border-zinc-200 bg-white px-3 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+            {footer}
+          </div>
+        ) : null}
       </aside>
     </>,
     document.body

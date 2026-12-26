@@ -85,13 +85,23 @@ class LedgerItemBase(BaseModel):
 
 
 class LedgerItemCreate(LedgerItemBase):
-    pass
+    is_avoidable: Optional[bool] = None
+
+
+class LedgerItemAvoidableChange(BaseModel):
+    id: int
+    is_avoidable: bool
+
+
+class LedgerItemAvoidableBulkUpdate(BaseModel):
+    changes: list[LedgerItemAvoidableChange]
 
 
 class LedgerItemResponse(LedgerItemBase):
     id: int
     user_id: int
     is_active: bool
+    is_avoidable: bool
     created_at: datetime
 
     class Config:
@@ -132,6 +142,19 @@ class TransactionItemResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class UncategorizedLineResponse(BaseModel):
+    id: int
+    transaction_id: int
+    transaction_date: date
+    reference: Optional[str] = None
+    ledger_id: int
+    ledger_name: str
+    group_name: str
+    parent_group_name: str
+    entry_type: EntryType
+    amount: Decimal
 
 
 class TransactionBase(BaseModel):

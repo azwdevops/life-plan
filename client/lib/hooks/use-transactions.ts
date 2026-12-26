@@ -6,6 +6,7 @@ import {
   updateTransaction,
   deleteTransaction,
   assignTransactionItem,
+  getUncategorizedLines,
   TransactionCreate,
   TransactionUpdate,
   TransactionType,
@@ -45,6 +46,22 @@ export function useTransactions(
     enabled: !!token,
     staleTime: 2 * 60 * 1000, // 2 minutes for transactions (more dynamic)
     refetchOnMount: false,
+  });
+}
+
+export function useUncategorizedLines(dateFrom: string, dateTo: string, enabled: boolean = true) {
+  const { token } = useAuth();
+
+  return useQuery({
+    queryKey: ["transactions", "uncategorized", dateFrom, dateTo],
+    queryFn: () => {
+      if (!token) throw new Error("Not authenticated");
+      return getUncategorizedLines(token, dateFrom, dateTo);
+    },
+    enabled: !!token && enabled && !!dateFrom && !!dateTo,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

@@ -11,6 +11,7 @@ import {
   useColorScheme,
 } from 'react-native';
 import { colors } from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { createIdea } from '../api';
 import { toHtml } from '../htmlContent';
@@ -24,6 +25,7 @@ import { toHtml } from '../htmlContent';
 export function QuickDictateModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const isDarkMode = useColorScheme() === 'dark';
   const c = isDarkMode ? colors.dark : colors.light;
+  const insets = useSafeAreaInsets();
   const auth = useAuth();
 
   const [text, setText] = useState('');
@@ -55,7 +57,7 @@ export function QuickDictateModal({ visible, onClose }: { visible: boolean; onCl
     }
   };
 
-  const styles = makeStyles(c);
+  const styles = makeStyles(c, insets.bottom);
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -100,7 +102,7 @@ export function QuickDictateModal({ visible, onClose }: { visible: boolean; onCl
   );
 }
 
-function makeStyles(c: typeof colors.light) {
+function makeStyles(c: typeof colors.light, bottomInset: number) {
   return StyleSheet.create({
     overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
     sheet: {
@@ -108,6 +110,7 @@ function makeStyles(c: typeof colors.light) {
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
       padding: 16,
+      paddingBottom: 16 + bottomInset,
       gap: 10,
       maxHeight: '80%',
     },

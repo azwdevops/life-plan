@@ -47,7 +47,8 @@ export function buildLedgerBreakdown<
    * expense/asset ledgers, CREDIT for income ledgers (a MONEY_RECEIVED
    * transaction credits the income ledger and debits the receiving
    * account). Defaults to DEBIT. */
-  entryType: "DEBIT" | "CREDIT" = "DEBIT"
+  entryType: "DEBIT" | "CREDIT" = "DEBIT",
+  lineFilter?: (line: { item_id: number | null }) => boolean
 ): { rows: LedgerBreakdownRow[]; itemsByLedgerId: Map<number, LedgerItemBreakdownRow[]> } {
   const ledgerTotals = new Map<number, number>();
   const itemTotals = new Map<number, Map<string, { name: string; value: number }>>();
@@ -55,6 +56,7 @@ export function buildLedgerBreakdown<
   transactions.forEach((transaction) => {
     (transaction.items ?? []).forEach((item) => {
       if (item.entry_type !== entryType || !ledgerIds.has(item.ledger_id)) return;
+      if (lineFilter && !lineFilter(item)) return;
       const amount =
         typeof item.amount === "string" ? parseFloat(item.amount) : Number(item.amount) || 0;
       if (amount <= 0) return;
@@ -127,13 +129,15 @@ export function buildItemBreakdown<
   transactions: T[],
   ledgerIds: Set<number>,
   ledgerItems: { id: number; name: string }[],
-  entryType: "DEBIT" | "CREDIT" = "DEBIT"
+  entryType: "DEBIT" | "CREDIT" = "DEBIT",
+  lineFilter?: (line: { item_id: number | null }) => boolean
 ): ItemBreakdownRow[] {
   const itemTotals = new Map<string, { name: string; value: number }>();
 
   transactions.forEach((transaction) => {
     (transaction.items ?? []).forEach((item) => {
       if (item.entry_type !== entryType || !ledgerIds.has(item.ledger_id)) return;
+      if (lineFilter && !lineFilter(item)) return;
       const amount =
         typeof item.amount === "string" ? parseFloat(item.amount) : Number(item.amount) || 0;
       if (amount <= 0) return;

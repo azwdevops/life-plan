@@ -55,6 +55,47 @@ export interface TransactionUpdate {
   items?: TransactionItem[];
 }
 
+export interface UncategorizedLine {
+  id: number;
+  transaction_id: number;
+  transaction_date: string;
+  reference: string | null;
+  ledger_id: number;
+  ledger_name: string;
+  group_name: string;
+  parent_group_name: string;
+  entry_type: EntryType;
+  amount: number;
+}
+
+export async function getUncategorizedLines(
+  token: string,
+  dateFrom: string,
+  dateTo: string
+): Promise<UncategorizedLine[]> {
+  const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo });
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/transactions/uncategorized-lines?${params.toString()}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  if (handleApiResponse(response)) {
+    throw new Error("Unauthorized");
+  }
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch transactions without items");
+  }
+
+  return response.json();
+}
+
 export async function createTransaction(
   token: string,
   data: TransactionCreate

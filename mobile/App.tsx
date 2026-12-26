@@ -5,6 +5,7 @@ import { colors } from './src/theme';
 import { TasksScreen } from './src/screens/TasksScreen';
 import { AudioScheduleScreen } from './src/screens/AudioScheduleScreen';
 import { RecordingsScreen } from './src/screens/RecordingsScreen';
+import { TuneRecorderScreen } from './src/screens/TuneRecorderScreen';
 import { PlaylistsScreen } from './src/screens/PlaylistsScreen';
 import { BeatsScreen } from './src/screens/BeatsScreen';
 import { IdeasScreen } from './src/screens/IdeasScreen';
@@ -15,12 +16,13 @@ import { runScreenBackHandler } from './src/screenBackHandler';
 import { HeaderActionProvider, useHeaderActionContext } from './src/contexts/HeaderActionContext';
 import { AuthProvider } from './src/contexts/AuthContext';
 
-type Route = 'tasks' | 'alarms' | 'record' | 'playlists' | 'beats' | 'ideas' | 'settings';
+type Route = 'tasks' | 'alarms' | 'nightListener' | 'tunes' | 'playlists' | 'beats' | 'ideas' | 'settings';
 
 const SIDEBAR_ITEMS: { key: Route; label: string; icon: string; color: keyof typeof colors.light }[] = [
   { key: 'tasks', label: 'Tasks', icon: '☑', color: 'accent' },
   { key: 'alarms', label: 'Alarms', icon: '⏰', color: 'secondary' },
-  { key: 'record', label: 'Record', icon: '🎙', color: 'accent' },
+  { key: 'nightListener', label: 'Night Listener', icon: '🎙', color: 'accent' },
+  { key: 'tunes', label: 'Tune Recorder', icon: '🎼', color: 'secondary' },
   { key: 'playlists', label: 'Playlists', icon: '🎵', color: 'secondary' },
   { key: 'beats', label: 'Beats', icon: '🥁', color: 'accent' },
   { key: 'ideas', label: 'Ideas', icon: '💡', color: 'accent' },
@@ -116,8 +118,10 @@ function AppContent() {
           <TasksScreen />
         ) : route === 'alarms' ? (
           <AudioScheduleScreen />
-        ) : route === 'record' ? (
+        ) : route === 'nightListener' ? (
           <RecordingsScreen />
+        ) : route === 'tunes' ? (
+          <TuneRecorderScreen />
         ) : route === 'playlists' ? (
           <PlaylistsScreen />
         ) : route === 'beats' ? (

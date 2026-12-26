@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 from decimal import Decimal
-from datetime import datetime
+from datetime import date, datetime
 
 from core.database import get_db
 from api.v1.endpoints.auth import get_current_user
@@ -16,6 +16,7 @@ from models.finance import (
     LedgerGroup,
     ParentLedgerGroup,
     LedgerItem,
+    LedgerGroupCategory,
 )
 from schemas.finance import (
     TransactionCreate,
@@ -25,6 +26,7 @@ from schemas.finance import (
     TransactionItemCreate,
     TransactionItemAssign,
     TransactionItemResponse,
+    UncategorizedLineResponse,
 )
 
 router = APIRouter()
@@ -195,6 +197,70 @@ async def get_transactions(
     )
 
     return transactions
+
+
+@router.get("/uncategorized-lines", response_model=List[UncategorizedLineResponse])
+async def get_uncategorized_lines(
+    date_from: date = Query(..., description="Only lines on or after this date"),
+    date_to: date = Query(..., description="Only lines on or before this date"),
+    limit: int = Query(500, ge=1, le=2000),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Transaction lines with no Item attached, for the given period.
+
+    Bank/cash account lines and transaction-charge lines are left out - they
+    never take an Item - which also drops pure transfers (every one of their
+    lines is an account or a charge)."""
+    rows = (
+        db.query(
+            TransactionItem.id,
+            TransactionItem.transaction_id,
+            Transaction.transaction_date,
+            Transaction.reference,
+            TransactionItem.ledger_id,
+            Ledger.name.label("ledger_name"),
+            LedgerGroup.name.label("group_name"),
+            ParentLedgerGroup.name.label("parent_group_name"),
+            TransactionItem.entry_type,
+            TransactionItem.amount,
+        )
+        .join(Transaction, Transaction.id == TransactionItem.transaction_id)
+        .join(Ledger, Ledger.id == TransactionItem.ledger_id)
+        .join(LedgerGroup, LedgerGroup.id == Ledger.ledger_group_id)
+        .join(ParentLedgerGroup, ParentLedgerGroup.id == LedgerGroup.parent_ledger_group_id)
+        .filter(
+            Transaction.user_id == current_user.id,
+            TransactionItem.item_id.is_(None),
+            Transaction.transaction_date >= date_from,
+            Transaction.transaction_date <= date_to,
+            LedgerGroup.category.notin_(
+                [
+                    LedgerGroupCategory.BANK_ACCOUNTS,
+                    LedgerGroupCategory.CASH_ACCOUNTS,
+                    LedgerGroupCategory.BANK_CHARGES,
+                ]
+            ),
+        )
+        .order_by(Transaction.transaction_date.desc(), TransactionItem.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        UncategorizedLineResponse(
+            id=row.id,
+            transaction_id=row.transaction_id,
+            transaction_date=row.transaction_date,
+            reference=row.reference,
+            ledger_id=row.ledger_id,
+            ledger_name=row.ledger_name,
+            group_name=row.group_name,
+            parent_group_name=row.parent_group_name,
+            entry_type=row.entry_type,
+            amount=row.amount,
+        )
+        for row in rows
+    ]
 
 
 @router.get("/{transaction_id}", response_model=TransactionWithItems)

@@ -1,6 +1,6 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, Enum, Boolean, Numeric, Date, Text
 from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
+from sqlalchemy.sql import func, true
 from sqlalchemy import DateTime
 import enum
 from core.database import Base
@@ -84,6 +84,7 @@ class LedgerItem(Base):
     name = Column(String, nullable=False)
     ledger_id = Column(Integer, ForeignKey("ledgers.id"), nullable=False, index=True)
     is_active = Column(Boolean, default=True)
+    is_avoidable = Column(Boolean, nullable=False, default=True, server_default=true())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

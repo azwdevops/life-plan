@@ -15,6 +15,7 @@ from schemas.finance import (
     LedgerGroupWithParent,
     ParentLedgerGroupCreate,
     ParentLedgerGroupResponse,
+    LedgerItemAvoidableBulkUpdate,
     LedgerItemCreate,
     LedgerItemResponse,
     LedgerItemWithLedger,
@@ -199,12 +200,48 @@ async def create_ledger_item(
         user_id=current_user.id,
         name=item_data.name,
         ledger_id=item_data.ledger_id,
+        is_avoidable=True if item_data.is_avoidable is None else item_data.is_avoidable,
     )
     db.add(new_item)
     db.commit()
     db.refresh(new_item)
 
     return new_item
+
+
+@router.patch("/ledger-items/avoidable", response_model=List[LedgerItemResponse])
+async def bulk_update_ledger_items_avoidable(
+    payload: LedgerItemAvoidableBulkUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set is_avoidable on many items in one request and one transaction."""
+    desired = {change.id: change.is_avoidable for change in payload.changes}
+    if not desired:
+        return []
+
+    items = (
+        db.query(LedgerItem)
+        .filter(LedgerItem.user_id == current_user.id, LedgerItem.id.in_(desired.keys()))
+        .all()
+    )
+    if len(items) != len(desired):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or more items not found",
+        )
+
+    try:
+        for item in items:
+            item.is_avoidable = desired[item.id]
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    for item in items:
+        db.refresh(item)
+    return items
 
 
 @router.put("/ledger-items/{item_id}", response_model=LedgerItemResponse)
@@ -243,6 +280,8 @@ async def update_ledger_item(
         )
 
     item.name = item_data.name
+    if item_data.is_avoidable is not None:
+        item.is_avoidable = item_data.is_avoidable
     if item_data.ledger_id != item.ledger_id:
         db.query(TransactionItem).filter(TransactionItem.item_id == item.id).update(
             {TransactionItem.ledger_id: item_data.ledger_id}

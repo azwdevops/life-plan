@@ -7,6 +7,7 @@ import "react-datepicker/dist/react-datepicker.css";
 import { Header } from "@/components/Header";
 import { Sidebar } from "@/components/Sidebar";
 import { RightDrawer } from "@/components/RightDrawer";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import { UpcomingExpensesButton } from "@/components/UpcomingExpensesButton";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { useSidebar } from "@/contexts/SidebarContext";
@@ -46,8 +47,101 @@ function formatAmount(value: number): string {
   });
 }
 
-type PeriodType = "month" | "custom";
+type PeriodType = "month" | "quarter" | "half" | "year" | "custom";
+
+type PeriodSelection = {
+  type: PeriodType;
+  monthDate: Date;
+  half: "1" | "2";
+  customStart: Date | null;
+  customEnd: Date | null;
+};
+
+const computePeriodRange = (selection: PeriodSelection) => {
+  const { type, monthDate, half, customStart, customEnd } = selection;
+  const year = monthDate.getFullYear();
+  if (type === "month") {
+    return {
+      start: new Date(year, monthDate.getMonth(), 1),
+      end: new Date(year, monthDate.getMonth() + 1, 0, 23, 59, 59, 999),
+    };
+  }
+  if (type === "quarter") {
+    const firstMonth = Math.floor(monthDate.getMonth() / 3) * 3;
+    return {
+      start: new Date(year, firstMonth, 1),
+      end: new Date(year, firstMonth + 3, 0, 23, 59, 59, 999),
+    };
+  }
+  if (type === "half") {
+    const firstMonth = half === "1" ? 0 : 6;
+    return {
+      start: new Date(year, firstMonth, 1),
+      end: new Date(year, firstMonth + 6, 0, 23, 59, 59, 999),
+    };
+  }
+  if (type === "year") {
+    return {
+      start: new Date(year, 0, 1),
+      end: new Date(year, 11, 31, 23, 59, 59, 999),
+    };
+  }
+  if (!customStart || !customEnd) {
+    const now = new Date();
+    return {
+      start: new Date(now.getFullYear(), now.getMonth(), 1),
+      end: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999),
+    };
+  }
+  const start = new Date(customStart);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(customEnd);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+};
+type BreakdownPeriodType = "month" | "custom";
+
+const PERIOD_OPTIONS: { value: PeriodType; label: string }[] = [
+  { value: "month", label: "Month" },
+  { value: "quarter", label: "Quarter" },
+  { value: "half", label: "Half year" },
+  { value: "year", label: "Year" },
+  { value: "custom", label: "Custom" },
+];
+
+const HALF_OPTIONS = [
+  { value: "1", label: "First half (Jan - Jun)" },
+  { value: "2", label: "Second half (Jul - Dec)" },
+];
+
+const periodDateInputClass =
+  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:w-40";
 type CashBreakdownViewMode = "ledgers" | "items";
+type SectionKind = "expenses" | "assets" | "liabilities" | "income" | "all";
+type AvoidableChoice = "all" | "avoidable" | "unavoidable";
+type LineFilter = (line: { item_id: number | null }) => boolean;
+
+const SECTION_KIND_OPTIONS: { value: SectionKind; label: string }[] = [
+  { value: "expenses", label: "Expenses" },
+  { value: "assets", label: "Assets" },
+  { value: "liabilities", label: "Liabilities" },
+  { value: "income", label: "Income" },
+  { value: "all", label: "Show all" },
+];
+
+const AVOIDABLE_OPTIONS: { value: AvoidableChoice; label: string }[] = [
+  { value: "all", label: "Avoidable and unavoidable" },
+  { value: "avoidable", label: "Avoidable only" },
+  { value: "unavoidable", label: "Unavoidable only" },
+];
+
+const SECTION_KIND_LABEL: Record<SectionKind, string> = {
+  expenses: "Expenses",
+  assets: "Assets",
+  liabilities: "Liabilities",
+  income: "Income",
+  all: "Everything",
+};
 
 const SEARCH_DEBOUNCE_MS = 400;
 
@@ -109,6 +203,7 @@ function computeCashBreakdown<T extends TxWithItems>({
   bankCashLedgerIds,
   nonBankCashLedgerIds,
   viewMode,
+  lineFilter,
 }: {
   incomeTxns: T[];
   expenseTxns: T[];
@@ -119,6 +214,7 @@ function computeCashBreakdown<T extends TxWithItems>({
   bankCashLedgerIds: Set<number>;
   nonBankCashLedgerIds: Set<number>;
   viewMode: CashBreakdownViewMode;
+  lineFilter?: LineFilter;
 }): {
   viewMode: CashBreakdownViewMode;
   cashInRows: LedgerBreakdownRow[] | ItemBreakdownRow[];
@@ -135,15 +231,15 @@ function computeCashBreakdown<T extends TxWithItems>({
   if (viewMode === "items") {
     return {
       viewMode: "items",
-      cashInRows: buildItemBreakdown(incomeTxns, incomeLedgerIds, ledgerItems, "CREDIT"),
+      cashInRows: buildItemBreakdown(incomeTxns, incomeLedgerIds, ledgerItems, "CREDIT", lineFilter),
       cashInItemsByLedgerId: new Map(),
-      cashOutRows: buildItemBreakdown(cashOutTxns, nonBankCashLedgerIds, ledgerItems),
+      cashOutRows: buildItemBreakdown(cashOutTxns, nonBankCashLedgerIds, ledgerItems, "DEBIT", lineFilter),
       cashOutItemsByLedgerId: new Map(),
     };
   }
 
-  const cashIn = buildLedgerBreakdown(incomeTxns, incomeLedgerIds, ledgers, ledgerItems, "CREDIT");
-  const cashOut = buildLedgerBreakdown(cashOutTxns, nonBankCashLedgerIds, ledgers, ledgerItems);
+  const cashIn = buildLedgerBreakdown(incomeTxns, incomeLedgerIds, ledgers, ledgerItems, "CREDIT", lineFilter);
+  const cashOut = buildLedgerBreakdown(cashOutTxns, nonBankCashLedgerIds, ledgers, ledgerItems, "DEBIT", lineFilter);
   return {
     viewMode: "ledgers",
     cashInRows: cashIn.rows,
@@ -174,8 +270,24 @@ export default function DashboardPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [periodType, setPeriodType] = useState<PeriodType>("month");
   const [selectedMonthDate, setSelectedMonthDate] = useState<Date>(new Date());
+  const [halfYearHalf, setHalfYearHalf] = useState<"1" | "2">(new Date().getMonth() < 6 ? "1" : "2");
   const [customStartDate, setCustomStartDate] = useState<Date | null>(null);
   const [customEndDate, setCustomEndDate] = useState<Date | null>(null);
+  const [appliedPeriod, setAppliedPeriod] = useState<PeriodSelection>(() => {
+    const now = new Date();
+    return {
+      type: "month",
+      monthDate: now,
+      half: now.getMonth() < 6 ? "1" : "2",
+      customStart: null,
+      customEnd: null,
+    };
+  });
+  const [draftSectionKind, setDraftSectionKind] = useState<SectionKind>("expenses");
+  const [draftAvoidable, setDraftAvoidable] = useState<AvoidableChoice>("all");
+  const [appliedSectionKind, setAppliedSectionKind] = useState<SectionKind>("expenses");
+  const [appliedAvoidable, setAppliedAvoidable] = useState<AvoidableChoice>("all");
+  const [sectionFilterApplied, setSectionFilterApplied] = useState(false);
   const [expandedExpenseLedgerIds, setExpandedExpenseLedgerIds] = useState<Record<number, boolean>>({});
   const [expandedCashInLedgerIds, setExpandedCashInLedgerIds] = useState<Record<number, boolean>>({});
   const [expandedCashOutLedgerIds, setExpandedCashOutLedgerIds] = useState<Record<number, boolean>>({});
@@ -185,7 +297,7 @@ export default function DashboardPage() {
   const [cashOutSearchInput, setCashOutSearchInput] = useState("");
   const [cashOutDebouncedSearch, setCashOutDebouncedSearch] = useState("");
   const [breakdownViewMode, setBreakdownViewMode] = useState<CashBreakdownViewMode>("ledgers");
-  const [breakdownDraftPeriodType, setBreakdownDraftPeriodType] = useState<PeriodType>("month");
+  const [breakdownDraftPeriodType, setBreakdownDraftPeriodType] = useState<BreakdownPeriodType>("month");
   const [breakdownDraftMonth, setBreakdownDraftMonth] = useState<Date>(new Date());
   const [breakdownDraftCustomStart, setBreakdownDraftCustomStart] = useState<Date | null>(null);
   const [breakdownDraftCustomEnd, setBreakdownDraftCustomEnd] = useState<Date | null>(null);
@@ -277,29 +389,33 @@ export default function DashboardPage() {
   }
 
   // Calculate date range based on period type
-  const getDateRange = () => {
-    if (periodType === "month") {
-      const start = new Date(selectedMonthDate.getFullYear(), selectedMonthDate.getMonth(), 1);
-      const end = new Date(selectedMonthDate.getFullYear(), selectedMonthDate.getMonth() + 1, 0, 23, 59, 59, 999);
-      return { start, end };
-    } else {
-      // Custom date range
-      if (!customStartDate || !customEndDate) {
-        // Default to current month if custom dates not set
-        const now = new Date();
-        const start = new Date(now.getFullYear(), now.getMonth(), 1);
-        const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-        return { start, end };
-      }
-      const start = new Date(customStartDate);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(customEndDate);
-      end.setHours(23, 59, 59, 999);
-      return { start, end };
-    }
+  const draftPeriod: PeriodSelection = {
+    type: periodType,
+    monthDate: selectedMonthDate,
+    half: halfYearHalf,
+    customStart: customStartDate,
+    customEnd: customEndDate,
   };
+  const draftRange = computePeriodRange(draftPeriod);
+  const { start: startDate, end: endDate } = computePeriodRange(appliedPeriod);
 
-  const { start: startDate, end: endDate } = getDateRange();
+  const formatShortDate = (date: Date) =>
+    date.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const periodLabel =
+    appliedPeriod.type === "month"
+      ? startDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+      : appliedPeriod.type === "quarter"
+        ? `Q${Math.floor(startDate.getMonth() / 3) + 1} ${startDate.getFullYear()} (${startDate.toLocaleDateString("en-GB", { month: "short" })} - ${endDate.toLocaleDateString("en-GB", { month: "short" })})`
+        : appliedPeriod.type === "half"
+          ? `${appliedPeriod.half === "1" ? "First" : "Second"} half ${startDate.getFullYear()} (${startDate.toLocaleDateString("en-GB", { month: "short" })} - ${endDate.toLocaleDateString("en-GB", { month: "short" })})`
+          : appliedPeriod.type === "year"
+            ? String(startDate.getFullYear())
+            : `${formatShortDate(startDate)} to ${formatShortDate(endDate)}`;
+
+  const periodDirty =
+    draftPeriod.type !== appliedPeriod.type ||
+    draftRange.start.getTime() !== startDate.getTime() ||
+    draftRange.end.getTime() !== endDate.getTime();
 
   // Filter transactions by date range
   const filteredIncomeTransactions = useMemo(() => {
@@ -452,7 +568,6 @@ export default function DashboardPage() {
 
   // Fetch transaction details for filtered expense transactions to get items
   // filteredExpenseTransactions already carries items (list endpoint eager-loads them).
-  const expenseTransactionsWithItems = filteredExpenseTransactions;
   const isLoadingTransactions = isLoadingExpenseTransactions;
 
   const handleRefresh = async () => {
@@ -471,30 +586,46 @@ export default function DashboardPage() {
     }
   };
 
-  // Expense ledgers only (under the Expenditure parent group), excluding bank
-  // charge ledgers - same filter the Expenses page uses.
-  const expenditureParentGroup = parentLedgerGroups.find(
-    (parent) => parent.name.toLowerCase() === "expenditure"
-  );
-  const expenseGroups = expenditureParentGroup
-    ? ledgerGroups.filter(
-        (group) => group.parent_ledger_group_id === expenditureParentGroup.id
-      )
-    : ledgerGroups.filter((group) => group.category === "expenses");
-  const expenseLedgerIds = new Set(
-    ledgers
-      .filter((ledger) =>
-        expenseGroups.some((group) => group.id === ledger.ledger_group_id)
-      )
-      .map((ledger) => ledger.id)
-  );
+  const expenseLedgerIds = useMemo(() => {
+    const expenditureParentGroup = parentLedgerGroups.find(
+      (parent) => parent.name.toLowerCase() === "expenditure"
+    );
+    const expenseGroups = expenditureParentGroup
+      ? ledgerGroups.filter((group) => group.parent_ledger_group_id === expenditureParentGroup.id)
+      : ledgerGroups.filter((group) => group.category === "expenses");
+    return new Set(
+      ledgers
+        .filter((ledger) => expenseGroups.some((group) => group.id === ledger.ledger_group_id))
+        .map((ledger) => ledger.id)
+    );
+  }, [ledgers, ledgerGroups, parentLedgerGroups]);
 
-  // Group expenses by ledger - a ledger IS the spending category, so this
-  // replaces the old spending-type breakdown without needing that field.
-  const { rows: expensesByLedger, itemsByLedgerId: expenseItemsByLedgerId } = useMemo(
-    () => buildLedgerBreakdown(expenseTransactionsWithItems, expenseLedgerIds, ledgers, ledgerItems),
-    [expenseTransactionsWithItems, expenseLedgerIds, ledgers, ledgerItems]
-  );
+  const assetLedgerIds = useMemo(() => {
+    const parentNameById = new Map(parentLedgerGroups.map((p) => [p.id, p.name.toLowerCase()]));
+    const groupIds = new Set(
+      ledgerGroups
+        .filter(
+          (group) =>
+            group.category !== "bank_accounts" &&
+            group.category !== "cash_accounts" &&
+            (parentNameById.get(group.parent_ledger_group_id) ?? "").includes("asset")
+        )
+        .map((group) => group.id)
+    );
+    return new Set(ledgers.filter((l) => groupIds.has(l.ledger_group_id)).map((l) => l.id));
+  }, [ledgers, ledgerGroups, parentLedgerGroups]);
+
+  const liabilityLedgerIds = useMemo(() => {
+    const parentNameById = new Map(parentLedgerGroups.map((p) => [p.id, p.name.toLowerCase()]));
+    const groupIds = new Set(
+      ledgerGroups
+        .filter((group) =>
+          (parentNameById.get(group.parent_ledger_group_id) ?? "").includes("liabilit")
+        )
+        .map((group) => group.id)
+    );
+    return new Set(ledgers.filter((l) => groupIds.has(l.ledger_group_id)).map((l) => l.id));
+  }, [ledgers, ledgerGroups, parentLedgerGroups]);
 
   // Income ledgers, for the Current Month Cash In breakdown.
   const incomeLedgerIds = useMemo(
@@ -510,16 +641,117 @@ export default function DashboardPage() {
     [ledgers, ledgerGroups]
   );
 
+  const itemAvoidableById = useMemo(
+    () => new Map(ledgerItems.map((item) => [item.id, item.is_avoidable])),
+    [ledgerItems]
+  );
+
+  const appliedLineFilter = useMemo<LineFilter | undefined>(() => {
+    if (appliedAvoidable === "all") return undefined;
+    return (line) => {
+      const isAvoidable = line.item_id == null ? true : (itemAvoidableById.get(line.item_id) ?? true);
+      return appliedAvoidable === "avoidable" ? isAvoidable : !isAvoidable;
+    };
+  }, [appliedAvoidable, itemAvoidableById]);
+
+  const sectionGroups = useMemo(() => {
+    const definitions = [
+      { key: "expenses", label: "Expenses", ids: expenseLedgerIds, entry: "DEBIT" as const, txns: filteredExpenseTransactions },
+      { key: "assets", label: "Assets", ids: assetLedgerIds, entry: "DEBIT" as const, txns: filteredTransferTransactions },
+      { key: "liabilities", label: "Liabilities", ids: liabilityLedgerIds, entry: "CREDIT" as const, txns: filteredTransferTransactions },
+      { key: "income", label: "Income", ids: incomeLedgerIds, entry: "CREDIT" as const, txns: filteredIncomeTransactions },
+    ].filter((definition) => appliedSectionKind === "all" || definition.key === appliedSectionKind);
+
+    return definitions.map((definition) => {
+      const { rows, itemsByLedgerId } = buildLedgerBreakdown(
+        definition.txns,
+        definition.ids,
+        ledgers,
+        ledgerItems,
+        definition.entry,
+        appliedLineFilter
+      );
+      return {
+        key: definition.key,
+        label: definition.label,
+        rows,
+        itemsByLedgerId,
+        total: rows.reduce((sum, row) => sum + row.value, 0),
+      };
+    });
+  }, [
+    appliedSectionKind,
+    appliedLineFilter,
+    expenseLedgerIds,
+    assetLedgerIds,
+    liabilityLedgerIds,
+    incomeLedgerIds,
+    filteredExpenseTransactions,
+    filteredTransferTransactions,
+    filteredIncomeTransactions,
+    ledgers,
+    ledgerItems,
+  ]);
+
+  const breakdownIncomeLedgerIds = useMemo(
+    () =>
+      !sectionFilterApplied || appliedSectionKind === "income" || appliedSectionKind === "all"
+        ? incomeLedgerIds
+        : new Set<number>(),
+    [sectionFilterApplied, appliedSectionKind, incomeLedgerIds]
+  );
+
+  const breakdownCashOutLedgerIds = useMemo(() => {
+    if (!sectionFilterApplied || appliedSectionKind === "all") return nonBankCashLedgerIds;
+    if (appliedSectionKind === "income") return new Set<number>();
+    const kindIds =
+      appliedSectionKind === "expenses"
+        ? expenseLedgerIds
+        : appliedSectionKind === "assets"
+          ? assetLedgerIds
+          : liabilityLedgerIds;
+    return new Set(Array.from(kindIds).filter((id) => nonBankCashLedgerIds.has(id)));
+  }, [
+    sectionFilterApplied,
+    appliedSectionKind,
+    nonBankCashLedgerIds,
+    expenseLedgerIds,
+    assetLedgerIds,
+    liabilityLedgerIds,
+  ]);
+
+  const breakdownLineFilter = sectionFilterApplied ? appliedLineFilter : undefined;
+  const sectionFilterDirty =
+    draftSectionKind !== appliedSectionKind || draftAvoidable !== appliedAvoidable;
+
+  const handleApplyPeriod = async () => {
+    setAppliedPeriod({ ...draftPeriod });
+    await handleRefresh();
+  };
+
+  const handleApplySectionFilter = async () => {
+    setAppliedSectionKind(draftSectionKind);
+    setAppliedAvoidable(draftAvoidable);
+    setSectionFilterApplied(true);
+    await handleRefresh();
+  };
+
   // Breakdown drawer: its own period/view-mode/comparatives state, decoupled
   // from the dashboard's shared filter - seeded from it when the drawer
   // opens, but changes inside the drawer only take effect when Refresh is
   // clicked, and never write back to the dashboard's own filter.
   useEffect(() => {
     if (showCurrentMonthBreakdown) {
-      setBreakdownDraftPeriodType(periodType);
-      setBreakdownDraftMonth(selectedMonthDate);
-      setBreakdownDraftCustomStart(customStartDate);
-      setBreakdownDraftCustomEnd(customEndDate);
+      if (appliedPeriod.type === "month" || appliedPeriod.type === "custom") {
+        setBreakdownDraftPeriodType(appliedPeriod.type);
+        setBreakdownDraftCustomStart(appliedPeriod.customStart);
+        setBreakdownDraftCustomEnd(appliedPeriod.customEnd);
+      } else {
+        setBreakdownDraftPeriodType("custom");
+        setBreakdownDraftCustomStart(startDate);
+        setBreakdownDraftCustomEnd(endDate);
+      }
+      setBreakdownDraftMonth(appliedPeriod.monthDate);
       setBreakdownCompareEnabled(false);
       setBreakdownCompareMonthsInput("3");
       setBreakdownFetchedTx({
@@ -595,10 +827,11 @@ export default function DashboardPage() {
           transferTxns: breakdownFetchedTx.transfer,
           ledgers,
           ledgerItems,
-          incomeLedgerIds,
+          incomeLedgerIds: breakdownIncomeLedgerIds,
           bankCashLedgerIds,
-          nonBankCashLedgerIds,
+          nonBankCashLedgerIds: breakdownCashOutLedgerIds,
           viewMode: breakdownViewMode,
+          lineFilter: breakdownLineFilter,
         }),
       };
     }
@@ -616,10 +849,11 @@ export default function DashboardPage() {
         transferTxns: inBucket(breakdownFetchedTx.transfer),
         ledgers,
         ledgerItems,
-        incomeLedgerIds,
+        incomeLedgerIds: breakdownIncomeLedgerIds,
         bankCashLedgerIds,
-        nonBankCashLedgerIds,
+        nonBankCashLedgerIds: breakdownCashOutLedgerIds,
         viewMode: breakdownViewMode,
+        lineFilter: breakdownLineFilter,
       });
 
       return {
@@ -640,9 +874,10 @@ export default function DashboardPage() {
     breakdownViewMode,
     ledgers,
     ledgerItems,
-    incomeLedgerIds,
+    breakdownIncomeLedgerIds,
     bankCashLedgerIds,
-    nonBankCashLedgerIds,
+    breakdownCashOutLedgerIds,
+    breakdownLineFilter,
   ]);
 
   const singleBreakdown = breakdownDisplayData?.mode === "single" ? breakdownDisplayData.breakdown : null;
@@ -702,27 +937,14 @@ export default function DashboardPage() {
               
               {/* Period Filter */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setPeriodType("month")}
-                    className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-                      periodType === "month"
-                        ? "bg-blue-600 text-white dark:bg-blue-500"
-                        : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                    }`}
-                  >
-                    Month
-                  </button>
-                  <button
-                    onClick={() => setPeriodType("custom")}
-                    className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-                      periodType === "custom"
-                        ? "bg-blue-600 text-white dark:bg-blue-500"
-                        : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                    }`}
-                  >
-                    Custom
-                  </button>
+                <div className="w-full sm:w-40">
+                  <SearchableSelect
+                    options={PERIOD_OPTIONS}
+                    value={periodType}
+                    onChange={(value) => setPeriodType(value as PeriodType)}
+                    placeholder="Period"
+                    className="w-full"
+                  />
                 </div>
 
                 {periodType === "month" ? (
@@ -733,7 +955,51 @@ export default function DashboardPage() {
                     }}
                     dateFormat="MMMM yyyy"
                     showMonthYearPicker
-                    className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:w-48"
+                    className={periodDateInputClass}
+                    popperPlacement="bottom-start"
+                  />
+                ) : periodType === "quarter" ? (
+                  <DatePicker
+                    selected={selectedMonthDate}
+                    onChange={(date: Date | null) => {
+                      if (date) setSelectedMonthDate(date);
+                    }}
+                    dateFormat="yyyy, QQQ"
+                    showQuarterYearPicker
+                    className={periodDateInputClass}
+                    popperPlacement="bottom-start"
+                  />
+                ) : periodType === "half" ? (
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <DatePicker
+                      selected={selectedMonthDate}
+                      onChange={(date: Date | null) => {
+                        if (date) setSelectedMonthDate(date);
+                      }}
+                      dateFormat="yyyy"
+                      showYearPicker
+                      className={periodDateInputClass}
+                      popperPlacement="bottom-start"
+                    />
+                    <div className="w-full sm:w-56">
+                      <SearchableSelect
+                        options={HALF_OPTIONS}
+                        value={halfYearHalf}
+                        onChange={(value) => setHalfYearHalf(String(value) as "1" | "2")}
+                        placeholder="Half"
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                ) : periodType === "year" ? (
+                  <DatePicker
+                    selected={selectedMonthDate}
+                    onChange={(date: Date | null) => {
+                      if (date) setSelectedMonthDate(date);
+                    }}
+                    dateFormat="yyyy"
+                    showYearPicker
+                    className={periodDateInputClass}
                     popperPlacement="bottom-start"
                   />
                 ) : (
@@ -746,7 +1012,7 @@ export default function DashboardPage() {
                       endDate={customEndDate}
                       dateFormat="dd/MM/yyyy"
                       placeholderText="Start Date"
-                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:w-40"
+                      className={periodDateInputClass}
                       popperPlacement="bottom-start"
                     />
                     <span className="text-center text-zinc-600 dark:text-zinc-400 sm:text-left">to</span>
@@ -759,17 +1025,19 @@ export default function DashboardPage() {
                       minDate={customStartDate || undefined}
                       dateFormat="dd/MM/yyyy"
                       placeholderText="End Date"
-                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:w-40"
+                      className={periodDateInputClass}
                       popperPlacement="bottom-start"
                     />
                   </div>
                 )}
 
                 <button
-                  onClick={handleRefresh}
+                  type="button"
+                  onClick={() => void handleApplyPeriod()}
                   disabled={isRefreshing}
-                  className="flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                  title="Refresh data"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                  title="Apply period and refresh"
+                  aria-label="Apply period and refresh"
                 >
                   <svg
                     className={`h-5 w-5 ${isRefreshing ? "animate-spin" : ""}`}
@@ -785,36 +1053,15 @@ export default function DashboardPage() {
                       d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
                     />
                   </svg>
-                  <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
+                  {periodDirty && (
+                    <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                  )}
                 </button>
               </div>
               </div>
               {/* Period Display */}
               <div className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-                {periodType === "month" ? (
-                  <span>
-                    {selectedMonthDate.toLocaleDateString("en-GB", {
-                      month: "long",
-                      year: "numeric",
-                    })}
-                  </span>
-                ) : customStartDate && customEndDate ? (
-                  <span>
-                    {customStartDate.toLocaleDateString("en-GB", {
-                      day: "2-digit",
-                      month: "2-digit",
-                      year: "numeric",
-                    })}{" "}
-                    to{" "}
-                    {customEndDate.toLocaleDateString("en-GB", {
-                      day: "2-digit",
-                      month: "2-digit",
-                      year: "numeric",
-                    })}
-                  </span>
-                ) : (
-                  <span>Select date range</span>
-                )}
+                <span>{periodLabel}</span>
               </div>
             </div>
             <div className="flex flex-wrap gap-4">
@@ -937,41 +1184,95 @@ export default function DashboardPage() {
           </div>
 
 
-          {/* Expenses by Ledger */}
+          {/* Breakdown by Ledger */}
           <div className="mb-8 rounded-xl border border-zinc-200 bg-white p-4 sm:p-6 md:p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="mb-3 text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
-              Expenses by Ledger
-            </h2>
+            <div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <h2 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">
+                {SECTION_KIND_LABEL[appliedSectionKind]} by Ledger
+              </h2>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="w-full sm:w-44">
+                  <SearchableSelect
+                    options={SECTION_KIND_OPTIONS}
+                    value={draftSectionKind}
+                    onChange={(value) => setDraftSectionKind(value as SectionKind)}
+                    placeholder="What to show"
+                    className="w-full"
+                  />
+                </div>
+                <div className="w-full sm:w-64">
+                  <SearchableSelect
+                    options={AVOIDABLE_OPTIONS}
+                    value={draftAvoidable}
+                    onChange={(value) => setDraftAvoidable(value as AvoidableChoice)}
+                    placeholder="Avoidable or not"
+                    className="w-full"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleApplySectionFilter()}
+                  disabled={isRefreshing}
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center self-end rounded-lg border border-zinc-300 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 sm:self-auto"
+                  title="Apply selection and refresh"
+                  aria-label="Apply selection and refresh"
+                >
+                  <svg
+                    className={`h-5 w-5 ${isRefreshing ? "animate-spin" : ""}`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                    />
+                  </svg>
+                  {sectionFilterDirty && (
+                    <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                  )}
+                </button>
+              </div>
+            </div>
             {isLoadingTransactions ? (
               <div className="py-12 text-center">
                 <p className="text-zinc-600 dark:text-zinc-400">Loading spending breakdown...</p>
               </div>
-            ) : expensesByLedger.length > 0 ? (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">Total</p>
-                  <p className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-                    {formatAmount(
-                      expensesByLedger.reduce((sum, item) => sum + item.value, 0)
-                    )}
-                  </p>
-                </div>
-                <LedgerBreakdownList
-                  rows={expensesByLedger}
-                  itemsByLedgerId={expenseItemsByLedgerId}
-                  expandedIds={expandedExpenseLedgerIds}
-                  onToggle={toggleExpenseLedger}
-                  formatValue={formatAmount}
-                />
+            ) : sectionGroups.some((group) => group.rows.length > 0) ? (
+              <div className="flex flex-col gap-6">
+                {sectionGroups
+                  .filter((group) => group.rows.length > 0)
+                  .map((group) => (
+                    <div key={group.key} className="flex flex-col gap-4">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+                          {sectionGroups.length > 1 ? `${group.label} total` : "Total"}
+                        </p>
+                        <p className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                          {formatAmount(group.total)}
+                        </p>
+                      </div>
+                      <LedgerBreakdownList
+                        rows={group.rows}
+                        itemsByLedgerId={group.itemsByLedgerId}
+                        expandedIds={expandedExpenseLedgerIds}
+                        onToggle={toggleExpenseLedger}
+                        formatValue={formatAmount}
+                      />
+                    </div>
+                  ))}
               </div>
             ) : (
               <div className="py-12 text-center">
                 <p className="text-zinc-600 dark:text-zinc-400">
-                  {filteredExpenseTransactions.length === 0
+                  {appliedSectionKind === "expenses" && filteredExpenseTransactions.length === 0
                     ? "No expense transactions yet. Start recording expenses to see spending breakdown."
-                    : expenseLedgerIds.size === 0
-                    ? "No expense ledgers found. Create expense ledgers in the Accounts page."
-                    : "No expenses found in the selected transactions."}
+                    : appliedSectionKind === "expenses" && expenseLedgerIds.size === 0
+                      ? "No expense ledgers found. Create expense ledgers in the Accounts page."
+                      : "Nothing matches this selection in the chosen period."}
                 </p>
               </div>
             )}
@@ -1174,6 +1475,14 @@ export default function DashboardPage() {
           ) : null
         }
       >
+        {sectionFilterApplied && (
+          <p className="mb-3 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
+            Showing: {SECTION_KIND_LABEL[appliedSectionKind]} ·{" "}
+            {AVOIDABLE_OPTIONS.find((option) => option.value === appliedAvoidable)?.label}. Change the
+            selection in the section below the overview and press its refresh icon.
+          </p>
+        )}
+
         {breakdownError && (
           <p className="mb-4 text-sm text-red-600 dark:text-red-400">{breakdownError}</p>
         )}

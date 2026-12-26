@@ -12,7 +12,9 @@ import { HeaderDailyProductiveList } from "@/components/HeaderDailyProductiveLis
 import { ChannelsDrawer } from "@/components/music-business/ChannelsDrawer";
 import { LinkedInPagesDrawer } from "@/components/music-business/LinkedInPagesDrawer";
 import { IdeasDrawer } from "@/components/ideas/IdeasDrawer";
-import { PostExpenseDrawer } from "@/components/money-flow/PostExpenseDrawer";
+import { PostTransactionDrawer } from "@/components/money-flow/PostTransactionDrawer";
+import { ViewItemsDrawer } from "@/components/money-flow/ViewItemsDrawer";
+import { UncategorizedTransactionsDrawer } from "@/components/money-flow/UncategorizedTransactionsDrawer";
 import { QuickTrackerDrawer, QuickTrackerTriggerIcon } from "@/components/QuickTrackerDrawer";
 import { usePageHeaderActionsValue, usePageHeaderExtraValue, usePageHeaderMenuExtraValue, type PageHeaderAction } from "@/contexts/PageHeaderActionsContext";
 
@@ -172,7 +174,9 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
   const [channelsDrawerOpen, setChannelsDrawerOpen] = useState(false);
   const [linkedInDrawerOpen, setLinkedInDrawerOpen] = useState(false);
   const [ideasDrawerOpen, setIdeasDrawerOpen] = useState(false);
-  const [postExpenseDrawerOpen, setPostExpenseDrawerOpen] = useState(false);
+  const [postTransactionDrawerOpen, setPostTransactionDrawerOpen] = useState(false);
+  const [viewItemsDrawerOpen, setViewItemsDrawerOpen] = useState(false);
+  const [uncategorizedDrawerOpen, setUncategorizedDrawerOpen] = useState(false);
   const [quickTrackerDrawerOpen, setQuickTrackerDrawerOpen] = useState(false);
   const [isAppSwitcherOpen, setIsAppSwitcherOpen] = useState(false);
   const appSwitcherRef = useRef<HTMLDivElement>(null);
@@ -187,7 +191,7 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isAppSwitcherOpen]);
   // "Install App", "View channels", "View LinkedIn pages", "View Book Ideas"
-  // and "Post Expense" live in the same global "more actions" menu rather
+  // and "Post Transaction" and "View items" live in the same global "more actions" menu rather
   // than a fixed sidebar footer button - they're always-available utility
   // actions, not page content, so they're appended to whatever the current
   // page has registered instead of permanently occupying sidebar space.
@@ -199,7 +203,9 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
     { label: "View channels", onClick: () => setChannelsDrawerOpen(true), icon: <span aria-hidden>📺</span> },
     { label: "View LinkedIn pages", onClick: () => setLinkedInDrawerOpen(true), icon: <span aria-hidden>💼</span> },
     { label: "View Ideas", onClick: () => setIdeasDrawerOpen(true), icon: <span aria-hidden>💡</span> },
-    { label: "Post Expense", onClick: () => setPostExpenseDrawerOpen(true), icon: <span aria-hidden>🧾</span> },
+    { label: "Post Transaction", onClick: () => setPostTransactionDrawerOpen(true), icon: <span aria-hidden>🧾</span> },
+    { label: "View items", onClick: () => setViewItemsDrawerOpen(true), icon: <span aria-hidden>🏷️</span> },
+    { label: "Transactions without items", onClick: () => setUncategorizedDrawerOpen(true), icon: <span aria-hidden>🔗</span> },
   ].sort((a, b) => a.label.localeCompare(b.label));
 
   return (
@@ -434,7 +440,9 @@ export function Header({ onMenuClick, isSidebarOpen, centerContent, subHeaderCon
     <ChannelsDrawer open={channelsDrawerOpen} onClose={() => setChannelsDrawerOpen(false)} />
     <LinkedInPagesDrawer open={linkedInDrawerOpen} onClose={() => setLinkedInDrawerOpen(false)} />
     <IdeasDrawer open={ideasDrawerOpen} onClose={() => setIdeasDrawerOpen(false)} />
-    <PostExpenseDrawer open={postExpenseDrawerOpen} onClose={() => setPostExpenseDrawerOpen(false)} />
+    <PostTransactionDrawer open={postTransactionDrawerOpen} onClose={() => setPostTransactionDrawerOpen(false)} />
+    <ViewItemsDrawer open={viewItemsDrawerOpen} onClose={() => setViewItemsDrawerOpen(false)} />
+    <UncategorizedTransactionsDrawer open={uncategorizedDrawerOpen} onClose={() => setUncategorizedDrawerOpen(false)} />
     <QuickTrackerDrawer open={quickTrackerDrawerOpen} onClose={() => setQuickTrackerDrawerOpen(false)} />
     </>
   );

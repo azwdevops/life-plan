@@ -110,3 +110,12 @@ export interface IdeaPendingDeletes {
   ideaIds: string[];
   categoryIds: string[];
 }
+
+export interface Tune {
+  id: string;
+  name: string;
+  fileName: string;
+  path: string;
+  createdAtMillis: number;
+  durationSeconds: number;
+}
