@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { RightDrawer } from "@/components/RightDrawer";
@@ -61,12 +61,17 @@ export function UncategorizedTransactionsDrawer({
     isFetching,
     refetch,
   } = useUncategorizedLines(appliedRange?.from ?? "", appliedRange?.to ?? "", open);
-  const { data: ledgerItems = [] } = useLedgerItems();
+  const { data: ledgerItems = [], refetch: refetchItems } = useLedgerItems();
+
+  useEffect(() => {
+    if (open) void refetchItems();
+  }, [open, refetchItems]);
   const assignMutation = useAssignTransactionItem();
   const createItemMutation = useCreateLedgerItem();
 
   const handleRefresh = () => {
     setError(null);
+    void refetchItems();
     if (appliedRange && !periodChanged) {
       void refetch();
       return;
@@ -105,9 +110,11 @@ export function UncategorizedTransactionsDrawer({
 
   const itemPicker = (line: UncategorizedLine) => (
     <SearchableSelect
-      options={ledgerItems
-        .filter((item) => item.ledger_id === line.ledger_id)
-        .map((item) => ({ value: item.id, label: item.name, searchText: item.name }))}
+      options={ledgerItems.map((item) => ({
+        value: item.id,
+        label: item.name,
+        searchText: `${item.name} ${item.ledger?.name ?? ""}`,
+      }))}
       value={0}
       onChange={(value) => {
         const itemId = typeof value === "number" ? value : parseInt(value as string);

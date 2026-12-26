@@ -6,7 +6,7 @@
    browser default 16px - still modest enough not to break px-sized icons/controls. */
 html {
   font-size: 14px;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 :root {
@@ -30,7 +30,7 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 @supports selector(::-webkit-scrollbar) {
