@@ -24,6 +24,7 @@ declare global {
 interface YouTubePlayerInstance {
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   playVideo: () => void;
+  pauseVideo: () => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   destroy: () => void;
@@ -32,6 +33,9 @@ interface YouTubePlayerInstance {
 export interface YoutubePlayerHandle {
   seekAndPlay: (seconds: number) => void;
   skipBy: (seconds: number) => void;
+  pause: () => void;
+  resume: () => void;
+  seek: (seconds: number) => void;
   getCurrentTime: () => number;
 }
 
@@ -79,6 +83,15 @@ export const YoutubePlayer = forwardRef<YoutubePlayerHandle, Props>(function You
       seekAndPlay: (seconds: number) => {
         playerRef.current?.seekTo(Math.max(0, seconds), true);
         playerRef.current?.playVideo();
+      },
+      pause: () => {
+        playerRef.current?.pauseVideo();
+      },
+      resume: () => {
+        playerRef.current?.playVideo();
+      },
+      seek: (seconds: number) => {
+        playerRef.current?.seekTo(Math.max(0, seconds), true);
       },
       skipBy: (deltaSeconds: number) => {
         const player = playerRef.current;

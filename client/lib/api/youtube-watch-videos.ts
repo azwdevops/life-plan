@@ -45,6 +45,7 @@ export interface YoutubeWatchTimestamp {
   id: number;
   name: string;
   seconds_list: number[];
+  end_seconds: number | null;
 }
 
 function headers(token: string): HeadersInit {
@@ -151,7 +152,7 @@ export async function getYoutubeWatchTimestamps(token: string, id: number): Prom
 
 export async function createYoutubeWatchTimestamp(
   token: string,
-  data: { video_id: number; name: string; seconds_list: number[] }
+  data: { video_id: number; name: string; seconds_list: number[]; end_seconds?: number | null }
 ): Promise<YoutubeWatchTimestamp> {
   const response = await fetch(`${BASE}/timestamps`, {
     method: "POST",
@@ -165,7 +166,7 @@ export async function createYoutubeWatchTimestamp(
 export async function updateYoutubeWatchTimestamp(
   token: string,
   id: number,
-  data: { name?: string; seconds_list?: number[] }
+  data: { name?: string; seconds_list?: number[]; end_seconds?: number | null }
 ): Promise<YoutubeWatchTimestamp> {
   const response = await fetch(`${BASE}/timestamps/${id}`, {
     method: "PUT",

@@ -32,6 +32,7 @@ export interface YoutubeVideoTimestampApi {
   id: number;
   name: string;
   seconds_list: number[];
+  end_seconds: number | null;
 }
 
 function jsonHeaders(token: string): HeadersInit {
@@ -159,7 +160,7 @@ export async function fetchYoutubeVideoTimestamps(
 
 export async function createYoutubeVideoTimestamp(
   token: string,
-  data: { video_id: number; name: string; seconds_list: number[] }
+  data: { video_id: number; name: string; seconds_list: number[]; end_seconds?: number | null }
 ): Promise<YoutubeVideoTimestampApi> {
   const response = await fetch(`${BASE}/video-timestamps`, {
     method: "POST",
@@ -172,7 +173,7 @@ export async function createYoutubeVideoTimestamp(
 export async function updateYoutubeVideoTimestamp(
   token: string,
   timestampId: number,
-  data: { name?: string; seconds_list?: number[] }
+  data: { name?: string; seconds_list?: number[]; end_seconds?: number | null }
 ): Promise<YoutubeVideoTimestampApi> {
   const response = await fetch(`${BASE}/video-timestamps/${timestampId}`, {
     method: "PUT",

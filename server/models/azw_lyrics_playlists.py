@@ -68,6 +68,7 @@ class AzwLyricsVideoTimestamp(Base):
     name = Column(String(255), nullable=False)
     seconds = Column(Integer, nullable=False)
     seconds_cues = Column(JSON, nullable=True)
+    end_seconds = Column(Integer, nullable=True)
     source_watch_timestamp_id = Column(
         Integer,
         ForeignKey("youtube_watch_video_timestamps.id", ondelete="SET NULL"),

@@ -63,5 +63,6 @@ class YoutubeWatchVideoTimestamp(Base):
     name = Column(String(255), nullable=False)
     seconds = Column(Integer, nullable=False)
     seconds_cues = Column(JSON, nullable=True)
+    end_seconds = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

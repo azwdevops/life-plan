@@ -281,11 +281,13 @@ def create_timestamp(
     db: Session = Depends(get_db),
 ):
     video = _owned_video(db, current_user, payload.video_id)
+    _assert_valid_end(payload.end_seconds, payload.seconds_list)
     timestamp = YoutubeWatchVideoTimestamp(
         video_id=video.id,
         name=payload.name,
         seconds=payload.seconds_list[0],
         seconds_cues=payload.seconds_list,
+        end_seconds=payload.end_seconds,
     )
     try:
         db.add(timestamp)
@@ -348,8 +350,18 @@ def _cues_list(timestamp: YoutubeWatchVideoTimestamp) -> list[int]:
 
 def _timestamp_out(timestamp: YoutubeWatchVideoTimestamp) -> YoutubeVideoTimestampOut:
     return YoutubeVideoTimestampOut(
-        id=timestamp.id, name=timestamp.name, seconds_list=_cues_list(timestamp)
+        id=timestamp.id,
+        name=timestamp.name,
+        seconds_list=_cues_list(timestamp),
+        end_seconds=timestamp.end_seconds,
     )
+
+
+def _assert_valid_end(end_seconds: Optional[int], cues: list[int]) -> None:
+    if end_seconds is not None and end_seconds <= cues[0]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="End time must be after the first start time"
+        )
 
 
 @router.put("/timestamps/{timestamp_id}", response_model=YoutubeVideoTimestampOut)
@@ -360,12 +372,16 @@ def update_timestamp(
     db: Session = Depends(get_db),
 ):
     timestamp = _owned_timestamp(db, current_user, timestamp_id)
+    next_cues = payload.seconds_list if payload.seconds_list is not None else _cues_list(timestamp)
+    next_end = payload.end_seconds if "end_seconds" in payload.model_fields_set else timestamp.end_seconds
+    _assert_valid_end(next_end, next_cues)
     try:
         if payload.name is not None:
             timestamp.name = payload.name.strip() or timestamp.name
         if payload.seconds_list is not None:
             timestamp.seconds_cues = payload.seconds_list
             timestamp.seconds = payload.seconds_list[0]
+        timestamp.end_seconds = next_end
         db.commit()
     except Exception:
         db.rollback()
@@ -565,15 +581,22 @@ def convert_to_playlists_and_videos(
             cues = _cues_list(stamp)
             existing = linked_stamps.get(stamp.id)
             if existing is not None:
-                if existing.name != stamp.name or _cues_list(existing) != cues:
+                if (
+                    existing.name != stamp.name
+                    or _cues_list(existing) != cues
+                    or existing.end_seconds != stamp.end_seconds
+                ):
                     existing.name = stamp.name
                     existing.seconds = cues[0]
                     existing.seconds_cues = cues
+                    existing.end_seconds = stamp.end_seconds
                     updated_stamps += 1
                 continue
             candidates = unlinked_stamps.get((stamp.name, tuple(cues)))
             if candidates:
-                candidates.pop().source_watch_timestamp_id = stamp.id
+                matched = candidates.pop()
+                matched.source_watch_timestamp_id = stamp.id
+                matched.end_seconds = stamp.end_seconds
                 continue
             db.add(
                 AzwLyricsVideoTimestamp(
@@ -581,6 +604,7 @@ def convert_to_playlists_and_videos(
                     name=stamp.name,
                     seconds=cues[0],
                     seconds_cues=cues,
+                    end_seconds=stamp.end_seconds,
                     source_watch_timestamp_id=stamp.id,
                 )
             )

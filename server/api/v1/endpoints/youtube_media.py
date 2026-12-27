@@ -432,7 +432,19 @@ def _cues_list(timestamp: AzwLyricsVideoTimestamp) -> list[int]:
 
 
 def _timestamp_out(timestamp: AzwLyricsVideoTimestamp) -> YoutubeVideoTimestampOut:
-    return YoutubeVideoTimestampOut(id=timestamp.id, name=timestamp.name, seconds_list=_cues_list(timestamp))
+    return YoutubeVideoTimestampOut(
+        id=timestamp.id,
+        name=timestamp.name,
+        seconds_list=_cues_list(timestamp),
+        end_seconds=timestamp.end_seconds,
+    )
+
+
+def _assert_valid_end(end_seconds: Optional[int], cues: list[int]) -> None:
+    if end_seconds is not None and end_seconds <= cues[0]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="End time must be after the first start time"
+        )
 
 
 @router.get("/videos/{video_id}/timestamps", response_model=list[YoutubeVideoTimestampOut])
@@ -456,8 +468,13 @@ def create_video_timestamp(
     current_user: User = Depends(get_current_user),
 ):
     video = _owned_video(db, current_user, payload.video_id)
+    _assert_valid_end(payload.end_seconds, payload.seconds_list)
     timestamp = AzwLyricsVideoTimestamp(
-        video_id=video.id, name=payload.name, seconds=payload.seconds_list[0], seconds_cues=payload.seconds_list
+        video_id=video.id,
+        name=payload.name,
+        seconds=payload.seconds_list[0],
+        seconds_cues=payload.seconds_list,
+        end_seconds=payload.end_seconds,
     )
     try:
         db.add(timestamp)
@@ -502,12 +519,16 @@ def update_video_timestamp(
     current_user: User = Depends(get_current_user),
 ):
     timestamp = _owned_timestamp(db, current_user, timestamp_id)
+    next_cues = payload.seconds_list if payload.seconds_list is not None else _cues_list(timestamp)
+    next_end = payload.end_seconds if "end_seconds" in payload.model_fields_set else timestamp.end_seconds
+    _assert_valid_end(next_end, next_cues)
     try:
         if payload.name is not None:
             timestamp.name = payload.name.strip() or timestamp.name
         if payload.seconds_list is not None:
             timestamp.seconds_cues = payload.seconds_list
             timestamp.seconds = payload.seconds_list[0]
+        timestamp.end_seconds = next_end
         db.commit()
     except Exception:
         db.rollback()

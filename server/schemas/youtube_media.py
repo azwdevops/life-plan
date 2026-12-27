@@ -78,6 +78,7 @@ class YoutubeVideoTimestampCreate(BaseModel):
     video_id: int
     name: str
     seconds_list: list[int]
+    end_seconds: Optional[int] = Field(default=None, ge=0, le=604800)
 
     @field_validator("name")
     @classmethod
@@ -98,6 +99,7 @@ class YoutubeVideoTimestampCreate(BaseModel):
 class YoutubeVideoTimestampUpdate(BaseModel):
     name: Optional[str] = None
     seconds_list: Optional[list[int]] = None
+    end_seconds: Optional[int] = Field(default=None, ge=0, le=604800)
 
     @field_validator("seconds_list")
     @classmethod
@@ -126,3 +128,4 @@ class YoutubeVideoTimestampOut(BaseModel):
     id: int
     name: str
     seconds_list: list[int]
+    end_seconds: Optional[int] = None

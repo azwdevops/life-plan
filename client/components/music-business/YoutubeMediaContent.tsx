@@ -63,7 +63,7 @@ export function YoutubeMediaContent() {
   };
   const [selectedPlaylist, setSelectedPlaylist] = useState<YoutubePlaylistApi | null>(null);
   const { data: playlistVideos } = useYoutubePlaylistVideos(selectedPlaylist?.id ?? null);
-  const { session, play, requestClose, closeNow, seekAndPlay, skipBy, getCurrentTime } = useYoutubePlayer();
+  const { session, play, requestClose, closeNow, skipBy, getCurrentTime } = useYoutubePlayer();
   const { playbackSec: mainPlaybackSec, durationSec: mainDurationSec } = useYoutubePlayback();
   const currentVideo =
     session?.scope === "media" ? (allVideos ?? []).find((video) => video.id === session.id) ?? null : null;
@@ -319,8 +319,7 @@ export function YoutubeMediaContent() {
               <YoutubeVideoTimestamps
                 videoId={currentVideo.id}
                 filterQuery={timestampFilter}
-                onTimestampPlay={seekAndPlay}
-                getCurrentTime={getCurrentTime}
+                      getCurrentTime={getCurrentTime}
               />
             </div>
             {currentVideo.description && <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-300">{currentVideo.description}</p>}

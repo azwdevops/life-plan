@@ -246,7 +246,7 @@ interface InlinePlayerProps {
 }
 
 function InlinePlayer({ videoId, title, onClose }: InlinePlayerProps) {
-  const { seekAndPlay, getCurrentTime } = useYoutubePlayer();
+  const { getCurrentTime } = useYoutubePlayer();
   const [timestampFilter, setTimestampFilter] = useState("");
 
   return (
@@ -285,7 +285,6 @@ function InlinePlayer({ videoId, title, onClose }: InlinePlayerProps) {
           videoId={videoId}
           scope="watch"
           filterQuery={timestampFilter}
-          onTimestampPlay={seekAndPlay}
           getCurrentTime={getCurrentTime}
         />
       </div>

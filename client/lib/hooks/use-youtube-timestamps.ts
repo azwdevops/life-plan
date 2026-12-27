@@ -41,7 +41,7 @@ export function useYoutubeTimestampMutations(scope: TimestampScope) {
   };
 
   const create = useMutation({
-    mutationFn: (data: { video_id: number; name: string; seconds_list: number[] }) =>
+    mutationFn: (data: { video_id: number; name: string; seconds_list: number[]; end_seconds?: number | null }) =>
       scope === "media"
         ? createYoutubeVideoTimestamp(requireToken(), data)
         : createYoutubeWatchTimestamp(requireToken(), data),
@@ -49,7 +49,7 @@ export function useYoutubeTimestampMutations(scope: TimestampScope) {
   });
 
   const update = useMutation({
-    mutationFn: ({ timestampId, data }: { timestampId: number; data: { name?: string; seconds_list?: number[] } }) =>
+    mutationFn: ({ timestampId, data }: { timestampId: number; data: { name?: string; seconds_list?: number[]; end_seconds?: number | null } }) =>
       scope === "media"
         ? updateYoutubeVideoTimestamp(requireToken(), timestampId, data)
         : updateYoutubeWatchTimestamp(requireToken(), timestampId, data),

@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/hooks/use-auth";
 import { YoutubePlayer } from "./YoutubePlayer";
 
 const PLAYER_STATE_ENDED = 0;
+const PLAYER_STATE_PLAYING = 1;
 const PLAYER_STATE_PAUSED = 2;
 const POSITION_KEY = "ytMiniPlayerPos";
 const MINI_MARGIN = 16;
@@ -45,6 +46,8 @@ export function GlobalYoutubePlayer() {
     cancelClose,
     confirmCloseOpen,
     expand,
+    handleVideoEnded,
+    setIsPlaying,
   } = useYoutubePlayer();
   const { token } = useAuth();
   const { mutate: saveWatchPosition } = useSaveYoutubeWatchPosition();
@@ -259,6 +262,9 @@ export function GlobalYoutubePlayer() {
                 setPlayback(timeRef.current, duration);
               }}
               onPlayerStateChange={(state, seconds) => {
+                if (state === PLAYER_STATE_PLAYING) setIsPlaying(true);
+                else if (state === PLAYER_STATE_PAUSED || state === PLAYER_STATE_ENDED) setIsPlaying(false);
+                if (state === PLAYER_STATE_ENDED && handleVideoEnded()) return;
                 const save = session.scope === "watch" ? saveWatchPosition : saveMediaPosition;
                 if (state === PLAYER_STATE_PAUSED) {
                   save({ id: session.id, seconds });

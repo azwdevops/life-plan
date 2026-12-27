@@ -7,6 +7,7 @@ import {
   type TimestampScope,
 } from "@/lib/hooks/use-youtube-timestamps";
 import type { YoutubeVideoTimestampApi } from "@/lib/api/youtube-media";
+import { useYoutubePlayer, type LoopMode } from "@/contexts/YoutubePlayerContext";
 import { YoutubeActionsMenu as ActionsMenu } from "./YoutubeActionsMenu";
 
 function formatSecondsAsTime(totalSeconds: number): string {
@@ -19,24 +20,45 @@ function formatSecondsAsTime(totalSeconds: number): string {
 }
 
 function parseSecondsListInput(input: string): number[] {
-  const parts = input.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
-  const out: number[] = [];
-  for (const p of parts) {
-    const n = parseInt(p, 10);
-    if (Number.isFinite(n) && n >= 0) out.push(n);
-  }
-  return [...new Set(out)].sort((a, b) => a - b);
+  const trimmed = input.trim();
+  if (!/^\d+$/.test(trimmed)) return [];
+  return [parseInt(trimmed, 10)];
+}
+
+function parseEndInput(input: string): { value: number | null; valid: boolean } {
+  const trimmed = input.trim();
+  if (!trimmed) return { value: null, valid: true };
+  if (!/^\d+$/.test(trimmed)) return { value: null, valid: false };
+  return { value: parseInt(trimmed, 10), valid: true };
+}
+
+const NEXT_LOOP: Record<LoopMode, LoopMode> = { off: "once", once: "infinite", infinite: "off" };
+
+const LOOP_TITLE: Record<LoopMode, string> = {
+  off: "Loop: off",
+  once: "Loop: replay once",
+  infinite: "Loop: continuously",
+};
+
+const LOOP_COLOR: Record<LoopMode, string> = {
+  off: "text-zinc-400 dark:text-zinc-500",
+  once: "text-purple-600 dark:text-purple-400",
+  infinite: "text-green-600 dark:text-green-400",
+};
+
+function cueKey(rowId: number, sec: number): string {
+  return `${rowId}-${sec}`;
 }
 
 interface Props {
   videoId: number;
   scope?: TimestampScope;
   filterQuery?: string;
-  onTimestampPlay: (seconds: number) => void;
   getCurrentTime?: () => number;
 }
 
-export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery = "", onTimestampPlay, getCurrentTime }: Props) {
+export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery = "", getCurrentTime }: Props) {
+  const { playSegment, setSegmentLoop, isPlaying, pausePlayback, resumePlayback, stopPlayback } = useYoutubePlayer();
   const { data: timestamps, isLoading } = useYoutubeTimestamps(scope, videoId);
   const {
     create: createTimestamp,
@@ -49,6 +71,8 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [secondsInput, setSecondsInput] = useState("");
+  const [endInput, setEndInput] = useState("");
+  const [loops, setLoops] = useState<Record<string, LoopMode>>({});
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [activePlay, setActivePlay] = useState<{ rowId: number; sec: number } | null>(null);
@@ -97,45 +121,113 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
     setEditingId(null);
     setName("");
     setSecondsInput("");
+    setEndInput("");
+  };
+
+  const playCue = (row: YoutubeVideoTimestampApi, sec: number, loop: LoopMode) => {
+    const end = row.end_seconds !== null && row.end_seconds > sec ? row.end_seconds : null;
+    setActivePlay({ rowId: row.id, sec });
+    setLoops({ [cueKey(row.id, sec)]: loop });
+    playSegment(sec, end, loop);
+  };
+
+  const togglePlay = (row: YoutubeVideoTimestampApi, sec: number, loop: LoopMode) => {
+    const isActive = activePlay?.rowId === row.id && activePlay.sec === sec;
+    if (!isActive) {
+      playCue(row, sec, loop);
+      return;
+    }
+    if (isPlaying) {
+      pausePlayback();
+      return;
+    }
+    const reachedEnd = row.end_seconds !== null && (getCurrentTime?.() ?? 0) >= row.end_seconds - 0.5;
+    if (reachedEnd) playCue(row, sec, loop);
+    else resumePlayback();
+  };
+
+  const stopCue = (sec: number) => {
+    stopPlayback(sec);
+    setActivePlay(null);
+    setLoops({});
+  };
+
+  const cycleLoop = (row: YoutubeVideoTimestampApi, sec: number) => {
+    const key = cueKey(row.id, sec);
+    const next = NEXT_LOOP[loops[key] ?? "off"];
+    if (activePlay?.rowId === row.id && activePlay.sec === sec) {
+      setLoops({ [key]: next });
+      setSegmentLoop(next);
+      return;
+    }
+    playCue(row, sec, next);
   };
 
   const openAddForm = () => {
     setEditingId(null);
     setName("");
     setSecondsInput("");
+    setEndInput("");
     setFormOpen(true);
   };
 
   const openEditForm = (row: YoutubeVideoTimestampApi) => {
     setEditingId(row.id);
     setName(row.name);
-    setSecondsInput(row.seconds_list.join(", "));
+    setSecondsInput(String(row.seconds_list[0]));
+    setEndInput(row.end_seconds !== null ? String(row.end_seconds) : "");
     setFormOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cues = parseSecondsListInput(secondsInput);
-    if (!name.trim() || cues.length === 0) return;
+    const end = parseEndInput(endInput);
+    if (!name.trim() || cues.length === 0 || !end.valid || (end.value !== null && end.value <= cues[0])) return;
 
     if (editingId !== null) {
-      await updateTimestamp.mutateAsync({ timestampId: editingId, data: { name: name.trim(), seconds_list: cues } });
+      await updateTimestamp.mutateAsync({
+        timestampId: editingId,
+        data: { name: name.trim(), seconds_list: cues, end_seconds: end.value },
+      });
     } else {
-      await createTimestamp.mutateAsync({ video_id: videoId, name: name.trim(), seconds_list: cues });
+      await createTimestamp.mutateAsync({
+        video_id: videoId,
+        name: name.trim(),
+        seconds_list: cues,
+        end_seconds: end.value,
+      });
     }
     closeForm();
   };
 
   const handlePickNow = () => {
     if (!getCurrentTime) return;
-    const sec = Math.floor(getCurrentTime());
-    const existing = secondsInput.trim().replace(/[,;\s]+$/, "");
-    setSecondsInput(existing ? `${existing}, ${sec}` : String(sec));
+    setSecondsInput(String(Math.floor(getCurrentTime())));
+  };
+
+  const handlePickEndNow = () => {
+    if (!getCurrentTime) return;
+    setEndInput(String(Math.floor(getCurrentTime())));
   };
 
   const handleDuplicate = async (row: YoutubeVideoTimestampApi) => {
-    await createTimestamp.mutateAsync({ video_id: videoId, name: row.name, seconds_list: row.seconds_list });
+    await createTimestamp.mutateAsync({
+      video_id: videoId,
+      name: row.name,
+      seconds_list: row.seconds_list,
+      end_seconds: row.end_seconds,
+    });
   };
+
+  const parsedCues = parseSecondsListInput(secondsInput);
+  const startInvalid = secondsInput.trim() !== "" && parsedCues.length === 0;
+  const startError = /[,;\s]/.test(secondsInput.trim())
+    ? "Only one start time is allowed per timestamp. Remove the extra values."
+    : "Start time must be a whole number of seconds.";
+  const parsedEnd = parseEndInput(endInput);
+  const endInvalid =
+    !parsedEnd.valid || (parsedEnd.value !== null && parsedCues.length > 0 && parsedEnd.value <= parsedCues[0]);
 
   const handleDelete = async (id: number) => {
     if (!window.confirm("Delete this timestamp?")) return;
@@ -191,7 +283,8 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
             return (
               <div
                 key={row.id}
-                className={`flex items-start gap-1 rounded px-1 py-1 text-xs ${
+                onClick={selectMode ? () => toggleSelected(row.id) : undefined}
+                className={`flex items-start gap-1 rounded px-1 py-1 text-xs ${selectMode ? "cursor-pointer" : ""} ${
                   rowActive ? "bg-blue-100 ring-1 ring-blue-400 dark:bg-blue-900/50 dark:ring-blue-500" : "bg-zinc-100 dark:bg-zinc-800"
                 }`}
               >
@@ -200,6 +293,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
                     type="checkbox"
                     checked={selectedIds.includes(row.id)}
                     onChange={() => toggleSelected(row.id)}
+                    onClick={(e) => e.stopPropagation()}
                     aria-label={`Select ${row.name}`}
                     className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-blue-600"
                   />
@@ -207,38 +301,107 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-zinc-800 dark:text-zinc-100" title={row.name}>
                     {row.name}
+                    {row.end_seconds !== null && (
+                      <span className="ml-1.5 font-mono text-[0.65rem] font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
+                        ends {formatSecondsAsTime(row.end_seconds)}
+                      </span>
+                    )}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1">
                     {row.seconds_list.map((sec) => {
                       const cueActive = rowActive && activePlay?.sec === sec;
+                      const loop = loops[cueKey(row.id, sec)] ?? "off";
+                      const cuePlaying = cueActive && isPlaying;
                       return (
-                        <button
-                          key={`${row.id}-${sec}`}
-                          type="button"
-                          onClick={() => {
-                            setActivePlay({ rowId: row.id, sec });
-                            onTimestampPlay(sec);
-                          }}
-                          className={`rounded px-1.5 py-0.5 font-mono text-[0.65rem] tabular-nums ${
+                        <span
+                          key={cueKey(row.id, sec)}
+                          className={`inline-flex items-stretch overflow-hidden rounded text-xs ${
                             cueActive
                               ? "bg-amber-200 text-amber-900 dark:bg-amber-900/70 dark:text-amber-200"
-                              : "bg-white text-zinc-600 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                              : "bg-white text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
                           }`}
                         >
-                          ▶ {formatSecondsAsTime(sec)}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePlay(row, sec, loop);
+                            }}
+                            title={cuePlaying ? "Pause" : "Play"}
+                            aria-label={cuePlaying ? "Pause" : "Play"}
+                            className="flex items-center gap-1 px-2 py-1.5 font-mono tabular-nums hover:bg-black/5 dark:hover:bg-white/10"
+                          >
+                            {cuePlaying ? (
+                              <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                <path d="M6 5h4v14H6zM14 5h4v14h-4z" />
+                              </svg>
+                            ) : (
+                              <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                                <path d="M8 5v14l11-7z" />
+                              </svg>
+                            )}
+                            {formatSecondsAsTime(sec)}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              cycleLoop(row, sec);
+                            }}
+                            title={LOOP_TITLE[loop]}
+                            aria-label={LOOP_TITLE[loop]}
+                            className={`relative flex items-center px-1 hover:bg-black/5 dark:hover:bg-white/10 ${
+                              LOOP_COLOR[loop]
+                            }`}
+                          >
+                            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3" />
+                              {loop === "once" && (
+                                <text
+                                  x="12"
+                                  y="17"
+                                  textAnchor="middle"
+                                  fontSize="14"
+                                  fontWeight="900"
+                                  fill="#16a34a"
+                                  stroke="#16a34a"
+                                  strokeWidth="0.8"
+                                >
+                                  1
+                                </text>
+                              )}
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              stopCue(sec);
+                            }}
+                            disabled={!cueActive}
+                            title="Stop"
+                            aria-label="Stop"
+                            className="flex items-center px-1.5 hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-white/10"
+                          >
+                            <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                              <path d="M6 6h12v12H6z" />
+                            </svg>
+                          </button>
+                        </span>
                       );
                     })}
                   </div>
                 </div>
                 {!selectMode && (
-                <ActionsMenu
-                  items={[
-                    { label: "Edit", onClick: () => openEditForm(row) },
-                    { label: "Duplicate", onClick: () => void handleDuplicate(row), disabled: createTimestamp.isPending },
-                    { label: "Delete", onClick: () => void handleDelete(row.id), destructive: true },
-                  ]}
-                />
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <ActionsMenu
+                      items={[
+                        { label: "Edit", onClick: () => openEditForm(row) },
+                        { label: "Duplicate", onClick: () => void handleDuplicate(row), disabled: createTimestamp.isPending },
+                        { label: "Delete", onClick: () => void handleDelete(row.id), destructive: true },
+                      ]}
+                    />
+                  </div>
                 )}
               </div>
             );
@@ -260,30 +423,63 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
           <div className="flex items-stretch gap-1.5">
             <input
               type="text"
-              placeholder="Seconds, e.g. 30, 90"
+              inputMode="numeric"
+              placeholder="Start seconds"
               value={secondsInput}
               onChange={(e) => setSecondsInput(e.target.value)}
               required
-              className="min-w-0 flex-1 rounded border border-zinc-300 px-2 py-1 text-xs dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+              aria-invalid={startInvalid}
+              className={`min-w-0 flex-1 rounded border px-2 py-1 text-xs dark:bg-zinc-900 dark:text-zinc-100 ${
+                startInvalid ? "border-red-500" : "border-zinc-300 dark:border-zinc-600"
+              }`}
             />
             {getCurrentTime && (
               <button
                 type="button"
                 onClick={handlePickNow}
-                title="Add the video's current time"
+                title="Use the video's current time as the start"
                 className="shrink-0 rounded border border-blue-600 px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:border-blue-400 dark:text-blue-400 dark:hover:bg-blue-900/30"
               >
                 Now
               </button>
             )}
           </div>
+          {startInvalid && <p className="text-[0.65rem] text-red-600 dark:text-red-400">{startError}</p>}
+          <div className="flex items-stretch gap-1.5">
+            <input
+              type="text"
+              inputMode="numeric"
+              placeholder="End seconds (optional)"
+              value={endInput}
+              onChange={(e) => setEndInput(e.target.value)}
+              aria-invalid={endInvalid}
+              className={`min-w-0 flex-1 rounded border px-2 py-1 text-xs dark:bg-zinc-900 dark:text-zinc-100 ${
+                endInvalid ? "border-red-500" : "border-zinc-300 dark:border-zinc-600"
+              }`}
+            />
+            {getCurrentTime && (
+              <button
+                type="button"
+                onClick={handlePickEndNow}
+                title="Use the video's current time as the end"
+                className="shrink-0 rounded border border-blue-600 px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:border-blue-400 dark:text-blue-400 dark:hover:bg-blue-900/30"
+              >
+                Now
+              </button>
+            )}
+          </div>
+          {endInvalid && (
+            <p className="text-[0.65rem] text-red-600 dark:text-red-400">
+              End time must be a number of seconds after the first start time.
+            </p>
+          )}
           <div className="flex justify-end gap-1.5">
             <button type="button" onClick={closeForm} className="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-700">
               Cancel
             </button>
             <button
               type="submit"
-              disabled={!name.trim() || parseSecondsListInput(secondsInput).length === 0}
+              disabled={!name.trim() || parsedCues.length === 0 || startInvalid || endInvalid}
               className="rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
               Save
