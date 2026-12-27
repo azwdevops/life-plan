@@ -9,6 +9,7 @@ declare global {
         element: HTMLElement,
         options: {
           videoId: string;
+          playerVars?: { start?: number; autoplay?: 0 | 1; playsinline?: 0 | 1 };
           events: {
             onReady: () => void;
             onStateChange: (event: { data: number }) => void;
@@ -28,7 +29,7 @@ interface YouTubePlayerInstance {
   destroy: () => void;
 }
 
-export interface AzwLyricsYouTubePlayerHandle {
+export interface YoutubePlayerHandle {
   seekAndPlay: (seconds: number) => void;
   skipBy: (seconds: number) => void;
   getCurrentTime: () => number;
@@ -59,10 +60,13 @@ interface Props {
   onReady?: () => void;
   onTimeUpdate?: (seconds: number) => void;
   onDurationChange?: (seconds: number) => void;
+  startSeconds?: number;
+  autoplay?: boolean;
+  onPlayerStateChange?: (state: number, seconds: number) => void;
 }
 
-export const AzwLyricsYouTubePlayer = forwardRef<AzwLyricsYouTubePlayerHandle, Props>(function AzwLyricsYouTubePlayer(
-  { videoId, onReady, onTimeUpdate, onDurationChange },
+export const YoutubePlayer = forwardRef<YoutubePlayerHandle, Props>(function YoutubePlayer(
+  { videoId, onReady, onTimeUpdate, onDurationChange, startSeconds, autoplay, onPlayerStateChange },
   ref
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,11 +93,20 @@ export const AzwLyricsYouTubePlayer = forwardRef<AzwLyricsYouTubePlayerHandle, P
 
   useEffect(() => {
     let cancelled = false;
+    const host = containerRef.current;
+    const mount = document.createElement("div");
+    mount.className = "h-full w-full";
+    host?.appendChild(mount);
 
     loadYouTubeIframeApi().then(() => {
-      if (cancelled || !containerRef.current || !window.YT) return;
-      playerRef.current = new window.YT.Player(containerRef.current, {
+      if (cancelled || !window.YT) return;
+      playerRef.current = new window.YT.Player(mount, {
         videoId,
+        playerVars: {
+          playsinline: 1,
+          ...(startSeconds && startSeconds > 0 ? { start: Math.floor(startSeconds) } : {}),
+          ...(autoplay ? { autoplay: 1 as const } : {}),
+        },
         events: {
           onReady: () => {
             onReady?.();
@@ -104,9 +117,12 @@ export const AzwLyricsYouTubePlayer = forwardRef<AzwLyricsYouTubePlayerHandle, P
               onDurationChange?.(player.getDuration());
             }, 500);
           },
-          onStateChange: () => {
+          onStateChange: (event) => {
             const player = playerRef.current;
-            if (player) onTimeUpdate?.(player.getCurrentTime());
+            if (!player) return;
+            const seconds = player.getCurrentTime();
+            onTimeUpdate?.(seconds);
+            onPlayerStateChange?.(event.data, seconds);
           },
         },
       });
@@ -117,6 +133,7 @@ export const AzwLyricsYouTubePlayer = forwardRef<AzwLyricsYouTubePlayerHandle, P
       if (pollRef.current) clearInterval(pollRef.current);
       playerRef.current?.destroy();
       playerRef.current = null;
+      host?.replaceChildren();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId]);

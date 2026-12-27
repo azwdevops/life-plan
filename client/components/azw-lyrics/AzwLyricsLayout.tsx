@@ -114,7 +114,6 @@ function AzwLyricsHeader({ isSidebarOpen, onToggleSidebar }: { isSidebarOpen: bo
     { label: "Search lyrics", href: "/azw-lyrics/search" },
     { label: "Songs by label", href: "/azw-lyrics/label-songs" },
     { label: "All lyrics list", href: "/azw-lyrics/all-lyrics" },
-    { label: "Playlists & Videos", href: "/azw-lyrics/playlists" },
   ];
 
   // ----- Contextual header controls (mirrors the standalone AZW Lyrics app's

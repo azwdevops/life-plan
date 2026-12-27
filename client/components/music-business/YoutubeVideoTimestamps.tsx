@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  useAzwLyricsVideoTimestamps,
-  useBulkDeleteAzwLyricsVideoTimestamps,
-  useCreateAzwLyricsVideoTimestamp,
-  useDeleteAzwLyricsVideoTimestamp,
-  useUpdateAzwLyricsVideoTimestamp,
-} from "@/lib/hooks/use-azw-lyrics";
-import type { AzwLyricsVideoTimestampApi } from "@/lib/api/azw-lyrics";
-import { AzwLyricsActionsMenu as ActionsMenu } from "./AzwLyricsActionsMenu";
+  useBulkDeleteYoutubeVideoTimestamps,
+  useCreateYoutubeVideoTimestamp,
+  useDeleteYoutubeVideoTimestamp,
+  useUpdateYoutubeVideoTimestamp,
+  useYoutubeVideoTimestamps,
+} from "@/lib/hooks/use-youtube-media";
+import type { YoutubeVideoTimestampApi } from "@/lib/api/youtube-media";
+import { YoutubeActionsMenu as ActionsMenu } from "./YoutubeActionsMenu";
 
 function formatSecondsAsTime(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -32,18 +32,17 @@ function parseSecondsListInput(input: string): number[] {
 
 interface Props {
   videoId: number;
-  blogId: number;
   filterQuery?: string;
   onTimestampPlay: (seconds: number) => void;
   getCurrentTime?: () => number;
 }
 
-export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", onTimestampPlay, getCurrentTime }: Props) {
-  const { data: timestamps, isLoading } = useAzwLyricsVideoTimestamps(videoId, blogId);
-  const createTimestamp = useCreateAzwLyricsVideoTimestamp();
-  const updateTimestamp = useUpdateAzwLyricsVideoTimestamp();
-  const deleteTimestamp = useDeleteAzwLyricsVideoTimestamp();
-  const bulkDeleteTimestamps = useBulkDeleteAzwLyricsVideoTimestamps();
+export function YoutubeVideoTimestamps({ videoId, filterQuery = "", onTimestampPlay, getCurrentTime }: Props) {
+  const { data: timestamps, isLoading } = useYoutubeVideoTimestamps(videoId);
+  const createTimestamp = useCreateYoutubeVideoTimestamp();
+  const updateTimestamp = useUpdateYoutubeVideoTimestamp();
+  const deleteTimestamp = useDeleteYoutubeVideoTimestamp();
+  const bulkDeleteTimestamps = useBulkDeleteYoutubeVideoTimestamps();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -88,7 +87,7 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
   const handleBulkDelete = async () => {
     if (selectedVisibleIds.length === 0) return;
     if (!window.confirm(`Delete ${selectedVisibleIds.length} timestamp${selectedVisibleIds.length === 1 ? "" : "s"}?`)) return;
-    await bulkDeleteTimestamps.mutateAsync({ blogId, ids: selectedVisibleIds });
+    await bulkDeleteTimestamps.mutateAsync(selectedVisibleIds);
     exitSelectMode();
   };
 
@@ -106,7 +105,7 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
     setFormOpen(true);
   };
 
-  const openEditForm = (row: AzwLyricsVideoTimestampApi) => {
+  const openEditForm = (row: YoutubeVideoTimestampApi) => {
     setEditingId(row.id);
     setName(row.name);
     setSecondsInput(row.seconds_list.join(", "));
@@ -119,9 +118,9 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
     if (!name.trim() || cues.length === 0) return;
 
     if (editingId !== null) {
-      await updateTimestamp.mutateAsync({ timestampId: editingId, data: { blog_id: blogId, name: name.trim(), seconds_list: cues } });
+      await updateTimestamp.mutateAsync({ timestampId: editingId, data: { name: name.trim(), seconds_list: cues } });
     } else {
-      await createTimestamp.mutateAsync({ video_id: videoId, blog_id: blogId, name: name.trim(), seconds_list: cues });
+      await createTimestamp.mutateAsync({ video_id: videoId, name: name.trim(), seconds_list: cues });
     }
     closeForm();
   };
@@ -133,13 +132,13 @@ export function AzwLyricsVideoTimestamps({ videoId, blogId, filterQuery = "", on
     setSecondsInput(existing ? `${existing}, ${sec}` : String(sec));
   };
 
-  const handleDuplicate = async (row: AzwLyricsVideoTimestampApi) => {
-    await createTimestamp.mutateAsync({ video_id: videoId, blog_id: blogId, name: row.name, seconds_list: row.seconds_list });
+  const handleDuplicate = async (row: YoutubeVideoTimestampApi) => {
+    await createTimestamp.mutateAsync({ video_id: videoId, name: row.name, seconds_list: row.seconds_list });
   };
 
   const handleDelete = async (id: number) => {
     if (!window.confirm("Delete this timestamp?")) return;
-    await deleteTimestamp.mutateAsync({ timestampId: id, blogId });
+    await deleteTimestamp.mutateAsync(id);
   };
 
   return (

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AzwLyricsActionsMenu } from "@/components/azw-lyrics/AzwLyricsActionsMenu";
+import { YoutubeActionsMenu } from "@/components/music-business/YoutubeActionsMenu";
 import { Dialog } from "@/components/Dialog";
 import { RightDrawer } from "@/components/RightDrawer";
 import { SearchableSelect } from "@/components/SearchableSelect";
@@ -248,7 +248,7 @@ function PromotionTypesDrawer({
                       {t.usage_count} {t.usage_count === 1 ? "promotion" : "promotions"}
                     </p>
                   </div>
-                  <AzwLyricsActionsMenu
+                  <YoutubeActionsMenu
                     items={[
                       {
                         label: "Rename",
@@ -543,7 +543,7 @@ function PromotesRow({
           </span>
         </div>
       </div>
-      <AzwLyricsActionsMenu
+      <YoutubeActionsMenu
         items={[
           { label: "Open on YouTube", onClick: () => window.open(item.target.url, "_blank", "noopener,noreferrer") },
           { label: "Remove", destructive: true, onClick: onRemove },
@@ -577,7 +577,7 @@ function PromotedInRow({
           ) : null}
         </div>
       </div>
-      <AzwLyricsActionsMenu
+      <YoutubeActionsMenu
         items={[
           {
             label: "Open on YouTube",

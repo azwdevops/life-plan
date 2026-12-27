@@ -31,6 +31,7 @@ from api.v1.endpoints import (
     azw_books,
     youtube,
     youtube_promotion,
+    youtube_watch_videos,
     linkedin,
     ops_guardian_projects,
     ops_guardian_logs,
@@ -38,7 +39,7 @@ from api.v1.endpoints import (
     ops_guardian_issues,
     ops_guardian_backup,
     azw_lyrics,
-    azw_lyrics_playlists,
+    youtube_media,
     leetcode,
 )
 
@@ -130,6 +131,11 @@ api_router.include_router(
     tags=["youtube-promotion"],
 )
 api_router.include_router(
+    youtube_watch_videos.router,
+    prefix="/youtube-watch-videos",
+    tags=["youtube-watch-videos"],
+)
+api_router.include_router(
     linkedin.router,
     prefix="/linkedin",
     tags=["linkedin"],
@@ -165,9 +171,9 @@ api_router.include_router(
     tags=["azw-lyrics"],
 )
 api_router.include_router(
-    azw_lyrics_playlists.router,
-    prefix="/azw-lyrics",
-    tags=["azw-lyrics-playlists"],
+    youtube_media.router,
+    prefix="/youtube-media",
+    tags=["youtube-media"],
 )
 api_router.include_router(
     leetcode.router,

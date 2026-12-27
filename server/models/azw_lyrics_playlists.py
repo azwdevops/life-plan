@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Table, Text
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Table, Text, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -18,7 +18,8 @@ class AzwLyricsPlaylist(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    blog_id = Column(Integer, ForeignKey("azw_lyrics_blogs.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    blog_id = Column(Integer, ForeignKey("azw_lyrics_blogs.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -37,7 +38,9 @@ class AzwLyricsVideo(Base):
     youtube_id = Column(String(100), nullable=True)
     thumbnail_url = Column(String(500), nullable=True)
     description = Column(Text, nullable=True)
-    blog_id = Column(Integer, ForeignKey("azw_lyrics_blogs.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    resume_seconds = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    blog_id = Column(Integer, ForeignKey("azw_lyrics_blogs.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

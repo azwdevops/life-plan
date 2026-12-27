@@ -5,15 +5,8 @@ import {
   createAzwLyrics,
   createAzwLyricsBlog,
   createAzwLyricsLabel,
-  createAzwLyricsPlaylist,
-  createAzwLyricsVideo,
-  createAzwLyricsVideoTimestamp,
   deleteAzwLyricsBlog,
   deleteAzwLyricsLabel,
-  deleteAzwLyricsPlaylist,
-  deleteAzwLyricsVideo,
-  deleteAzwLyricsVideoTimestamp,
-  bulkDeleteAzwLyricsVideoTimestamps,
   fetchAzwLyrics,
   fetchAzwLyricsActiveBlog,
   fetchAzwLyricsBlogs,
@@ -22,20 +15,13 @@ import {
   fetchAzwLyricsLabelLyricsTitles,
   fetchAzwLyricsLabels,
   fetchAzwLyricsLyricsTitles,
-  fetchAzwLyricsPlaylists,
-  fetchAzwLyricsPlaylistVideos,
   fetchAzwLyricsRecordings,
-  fetchAzwLyricsVideoTimestamps,
-  fetchAzwLyricsVideos,
   resetAzwLyricsLabel,
   scrapeAzwLyrics,
   searchAzwLyrics,
   updateAzwLyrics,
   updateAzwLyricsBlog,
   updateAzwLyricsLabel,
-  updateAzwLyricsPlaylist,
-  updateAzwLyricsVideo,
-  updateAzwLyricsVideoTimestamp,
   type AzwLyricsBlogInput,
   type AzwLyricsLyricsInput,
 } from "@/lib/api/azw-lyrics";
@@ -300,187 +286,5 @@ export function useBulkAddAzwLyricsLabel() {
       return bulkAddAzwLyricsLabel(token, data);
     },
     onSuccess: () => invalidateAzwLyricsListQueries(queryClient),
-  });
-}
-
-// --- Playlists & Videos ---
-
-export function useAzwLyricsPlaylists(blogId: number | null) {
-  const { token, isAuthenticated } = useAuth();
-  return useQuery({
-    queryKey: ["azw-lyrics-playlists", blogId, token],
-    queryFn: () => fetchAzwLyricsPlaylists(token as string, blogId as number),
-    enabled: Boolean(token) && isAuthenticated && Boolean(blogId),
-  });
-}
-
-export function useCreateAzwLyricsPlaylist() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (data: { name: string; description?: string | null; blog_id: number }) => {
-      if (!token) throw new Error("Not authenticated");
-      return createAzwLyricsPlaylist(token, data);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] }),
-  });
-}
-
-export function useUpdateAzwLyricsPlaylist() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: ({ playlistId, data }: { playlistId: number; data: { name?: string; description?: string | null } }) => {
-      if (!token) throw new Error("Not authenticated");
-      return updateAzwLyricsPlaylist(token, playlistId, data);
-    },
-    onSuccess: () => invalidateAzwLyricsVideoQueries(queryClient),
-  });
-}
-
-export function useDeleteAzwLyricsPlaylist() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (playlistId: number) => {
-      if (!token) throw new Error("Not authenticated");
-      return deleteAzwLyricsPlaylist(token, playlistId);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] }),
-  });
-}
-
-export function useAzwLyricsPlaylistVideos(playlistId: number | null) {
-  const { token, isAuthenticated } = useAuth();
-  return useQuery({
-    queryKey: ["azw-lyrics-playlist-videos", playlistId, token],
-    queryFn: () => fetchAzwLyricsPlaylistVideos(token as string, playlistId as number),
-    enabled: Boolean(token) && isAuthenticated && Boolean(playlistId),
-  });
-}
-
-export function useAzwLyricsVideos(blogId: number | null) {
-  const { token, isAuthenticated } = useAuth();
-  return useQuery({
-    queryKey: ["azw-lyrics-videos", blogId, token],
-    queryFn: () => fetchAzwLyricsVideos(token as string, blogId as number),
-    enabled: Boolean(token) && isAuthenticated && Boolean(blogId),
-  });
-}
-
-function invalidateAzwLyricsVideoQueries(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ["azw-lyrics-videos"] });
-  queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlist-videos"] });
-  queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] });
-}
-
-export function useCreateAzwLyricsVideo() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (data: {
-      title: string;
-      youtube_url: string;
-      description?: string | null;
-      blog_id: number;
-      playlist_ids: number[];
-    }) => {
-      if (!token) throw new Error("Not authenticated");
-      return createAzwLyricsVideo(token, data);
-    },
-    onSuccess: () => invalidateAzwLyricsVideoQueries(queryClient),
-  });
-}
-
-export function useUpdateAzwLyricsVideo() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: ({
-      videoId,
-      data,
-    }: {
-      videoId: number;
-      data: { title?: string; youtube_url?: string; description?: string | null; playlist_ids?: number[] };
-    }) => {
-      if (!token) throw new Error("Not authenticated");
-      return updateAzwLyricsVideo(token, videoId, data);
-    },
-    onSuccess: () => invalidateAzwLyricsVideoQueries(queryClient),
-  });
-}
-
-export function useDeleteAzwLyricsVideo() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (videoId: number) => {
-      if (!token) throw new Error("Not authenticated");
-      return deleteAzwLyricsVideo(token, videoId);
-    },
-    onSuccess: () => invalidateAzwLyricsVideoQueries(queryClient),
-  });
-}
-
-export function useAzwLyricsVideoTimestamps(videoId: number | null, blogId: number | null) {
-  const { token, isAuthenticated } = useAuth();
-  return useQuery({
-    queryKey: ["azw-lyrics-video-timestamps", videoId, blogId, token],
-    queryFn: () => fetchAzwLyricsVideoTimestamps(token as string, videoId as number, blogId as number),
-    enabled: Boolean(token) && isAuthenticated && Boolean(videoId) && Boolean(blogId),
-  });
-}
-
-export function useCreateAzwLyricsVideoTimestamp() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (data: { video_id: number; blog_id: number; name: string; seconds_list: number[] }) => {
-      if (!token) throw new Error("Not authenticated");
-      return createAzwLyricsVideoTimestamp(token, data);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["azw-lyrics-video-timestamps"] }),
-  });
-}
-
-export function useUpdateAzwLyricsVideoTimestamp() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: ({
-      timestampId,
-      data,
-    }: {
-      timestampId: number;
-      data: { blog_id: number; name?: string; seconds_list?: number[] };
-    }) => {
-      if (!token) throw new Error("Not authenticated");
-      return updateAzwLyricsVideoTimestamp(token, timestampId, data);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["azw-lyrics-video-timestamps"] }),
-  });
-}
-
-export function useDeleteAzwLyricsVideoTimestamp() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: ({ timestampId, blogId }: { timestampId: number; blogId: number }) => {
-      if (!token) throw new Error("Not authenticated");
-      return deleteAzwLyricsVideoTimestamp(token, timestampId, blogId);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["azw-lyrics-video-timestamps"] }),
-  });
-}
-
-export function useBulkDeleteAzwLyricsVideoTimestamps() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: ({ blogId, ids }: { blogId: number; ids: number[] }) => {
-      if (!token) throw new Error("Not authenticated");
-      return bulkDeleteAzwLyricsVideoTimestamps(token, blogId, ids);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["azw-lyrics-video-timestamps"] }),
   });
 }

@@ -3,23 +3,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useAzwLyricsBlog } from "./AzwLyricsBlogContext";
 import {
-  useAzwLyricsPlaylists,
-  useAzwLyricsPlaylistVideos,
-  useAzwLyricsVideos,
-  useCreateAzwLyricsPlaylist,
-  useCreateAzwLyricsVideo,
-  useDeleteAzwLyricsPlaylist,
-  useDeleteAzwLyricsVideo,
-  useUpdateAzwLyricsPlaylist,
-  useUpdateAzwLyricsVideo,
-} from "@/lib/hooks/use-azw-lyrics";
-import type { AzwLyricsPlaylistApi, AzwLyricsVideoApi } from "@/lib/api/azw-lyrics";
+  useCreateYoutubePlaylist,
+  useCreateYoutubeVideo,
+  useDeleteYoutubePlaylist,
+  useDeleteYoutubeVideo,
+  useUpdateYoutubePlaylist,
+  useUpdateYoutubeVideo,
+  useYoutubePlaylists,
+  useYoutubePlaylistVideos,
+  useYoutubeVideos,
+} from "@/lib/hooks/use-youtube-media";
+import { useClaimLegacyMedia, useUnassignedLegacyMedia } from "@/lib/hooks/use-youtube-legacy-media";
+import type { YoutubePlaylistApi, YoutubeVideoApi } from "@/lib/api/youtube-media";
 import { RightDrawer } from "@/components/RightDrawer";
-import { AzwLyricsYouTubePlayer, type AzwLyricsYouTubePlayerHandle } from "./AzwLyricsYouTubePlayer";
-import { AzwLyricsVideoTimestamps } from "./AzwLyricsVideoTimestamps";
-import { AzwLyricsActionsMenu as ActionsMenu } from "./AzwLyricsActionsMenu";
+import { YoutubePlayer, type YoutubePlayerHandle } from "./YoutubePlayer";
+import { YoutubeVideoTimestamps } from "./YoutubeVideoTimestamps";
+import { YoutubeActionsMenu as ActionsMenu } from "./YoutubeActionsMenu";
 
 type PlaylistsTab = "videos" | "playlists";
 
@@ -32,27 +32,39 @@ function formatSecondsAsTime(totalSeconds: number): string {
   return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-export function AzwLyricsPlaylistsContent() {
-  const { activeBlog } = useAzwLyricsBlog();
-  const blogId = activeBlog?.id ?? null;
-
+export function YoutubeMediaContent() {
   const queryClient = useQueryClient();
   const isRefreshingVideos =
-    useIsFetching({ queryKey: ["azw-lyrics-videos"] }) + useIsFetching({ queryKey: ["azw-lyrics-playlist-videos"] }) > 0;
-  const isRefreshingPlaylists = useIsFetching({ queryKey: ["azw-lyrics-playlists"] }) > 0;
+    useIsFetching({ queryKey: ["youtube-media-videos"] }) + useIsFetching({ queryKey: ["youtube-media-playlist-videos"] }) > 0;
+  const isRefreshingPlaylists = useIsFetching({ queryKey: ["youtube-media-playlists"] }) > 0;
 
   const refreshVideos = () => {
-    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-videos"] });
-    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlist-videos"] });
-    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] });
+    queryClient.invalidateQueries({ queryKey: ["youtube-media-videos"] });
+    queryClient.invalidateQueries({ queryKey: ["youtube-media-playlist-videos"] });
+    queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
   };
 
   const refreshPlaylists = () => {
-    queryClient.invalidateQueries({ queryKey: ["azw-lyrics-playlists"] });
+    queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
   };
 
-  const { data: playlists } = useAzwLyricsPlaylists(blogId);
-  const { data: allVideos } = useAzwLyricsVideos(blogId);
+  const { data: playlists } = useYoutubePlaylists();
+  const { data: allVideos } = useYoutubeVideos();
+  const unassignedQuery = useUnassignedLegacyMedia();
+  const claimMutation = useClaimLegacyMedia();
+  const [claimMessage, setClaimMessage] = useState<string | null>(null);
+  const unassignedTotal = (unassignedQuery.data?.videos ?? 0) + (unassignedQuery.data?.playlists ?? 0);
+
+  const claimLegacy = async () => {
+    setClaimMessage(null);
+    try {
+      const result = await claimMutation.mutateAsync();
+      refreshVideos();
+      setClaimMessage(`Assigned ${result.videos} videos and ${result.playlists} playlists to your account.`);
+    } catch (error) {
+      setClaimMessage(error instanceof Error ? error.message : "Could not assign existing videos.");
+    }
+  };
 
   const router = useRouter();
   const pathname = usePathname();
@@ -65,9 +77,9 @@ export function AzwLyricsPlaylistsContent() {
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
-  const [selectedPlaylist, setSelectedPlaylist] = useState<AzwLyricsPlaylistApi | null>(null);
-  const { data: playlistVideos } = useAzwLyricsPlaylistVideos(selectedPlaylist?.id ?? null);
-  const [currentVideo, setCurrentVideo] = useState<AzwLyricsVideoApi | null>(null);
+  const [selectedPlaylist, setSelectedPlaylist] = useState<YoutubePlaylistApi | null>(null);
+  const { data: playlistVideos } = useYoutubePlaylistVideos(selectedPlaylist?.id ?? null);
+  const [currentVideo, setCurrentVideo] = useState<YoutubeVideoApi | null>(null);
 
   const [playlistFilter, setPlaylistFilter] = useState("");
   const [videoFilter, setVideoFilter] = useState("");
@@ -75,7 +87,7 @@ export function AzwLyricsPlaylistsContent() {
   const [mainPlaybackSec, setMainPlaybackSec] = useState(0);
   const [mainDurationSec, setMainDurationSec] = useState(0);
 
-  const playerRef = useRef<AzwLyricsYouTubePlayerHandle>(null);
+  const playerRef = useRef<YoutubePlayerHandle>(null);
 
   useEffect(() => {
     setTimestampFilter("");
@@ -83,20 +95,20 @@ export function AzwLyricsPlaylistsContent() {
     setMainDurationSec(0);
   }, [currentVideo?.id]);
 
-  const createPlaylist = useCreateAzwLyricsPlaylist();
-  const updatePlaylist = useUpdateAzwLyricsPlaylist();
-  const deletePlaylist = useDeleteAzwLyricsPlaylist();
-  const createVideo = useCreateAzwLyricsVideo();
-  const updateVideo = useUpdateAzwLyricsVideo();
-  const deleteVideo = useDeleteAzwLyricsVideo();
+  const createPlaylist = useCreateYoutubePlaylist();
+  const updatePlaylist = useUpdateYoutubePlaylist();
+  const deletePlaylist = useDeleteYoutubePlaylist();
+  const createVideo = useCreateYoutubeVideo();
+  const updateVideo = useUpdateYoutubeVideo();
+  const deleteVideo = useDeleteYoutubeVideo();
 
   const [playlistDrawerOpen, setPlaylistDrawerOpen] = useState(false);
-  const [editingPlaylist, setEditingPlaylist] = useState<AzwLyricsPlaylistApi | null>(null);
+  const [editingPlaylist, setEditingPlaylist] = useState<YoutubePlaylistApi | null>(null);
   const [playlistName, setPlaylistName] = useState("");
   const [playlistDescription, setPlaylistDescription] = useState("");
 
   const [videoDrawerOpen, setVideoDrawerOpen] = useState(false);
-  const [editingVideo, setEditingVideo] = useState<AzwLyricsVideoApi | null>(null);
+  const [editingVideo, setEditingVideo] = useState<YoutubeVideoApi | null>(null);
   const [videoTitle, setVideoTitle] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [videoDescription, setVideoDescription] = useState("");
@@ -110,7 +122,7 @@ export function AzwLyricsPlaylistsContent() {
     setPlaylistDrawerOpen(true);
   };
 
-  const openEditPlaylist = (playlist: AzwLyricsPlaylistApi) => {
+  const openEditPlaylist = (playlist: YoutubePlaylistApi) => {
     setEditingPlaylist(playlist);
     setPlaylistName(playlist.name);
     setPlaylistDescription(playlist.description ?? "");
@@ -119,7 +131,7 @@ export function AzwLyricsPlaylistsContent() {
 
   const handlePlaylistSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!blogId || !playlistName.trim()) return;
+    if (!playlistName.trim()) return;
     if (editingPlaylist) {
       const updated = await updatePlaylist.mutateAsync({
         playlistId: editingPlaylist.id,
@@ -127,12 +139,12 @@ export function AzwLyricsPlaylistsContent() {
       });
       if (selectedPlaylist?.id === updated.id) setSelectedPlaylist(updated);
     } else {
-      await createPlaylist.mutateAsync({ name: playlistName.trim(), description: playlistDescription, blog_id: blogId });
+      await createPlaylist.mutateAsync({ name: playlistName.trim(), description: playlistDescription });
     }
     setPlaylistDrawerOpen(false);
   };
 
-  const handleDeletePlaylist = async (playlist: AzwLyricsPlaylistApi) => {
+  const handleDeletePlaylist = async (playlist: YoutubePlaylistApi) => {
     if (playlist.videos_count > 0) {
       window.alert("Cannot delete a playlist with videos. Remove its videos first.");
       return;
@@ -155,7 +167,7 @@ export function AzwLyricsPlaylistsContent() {
     setVideoDrawerOpen(true);
   };
 
-  const openEditVideo = (video: AzwLyricsVideoApi) => {
+  const openEditVideo = (video: YoutubeVideoApi) => {
     setEditingVideo(video);
     setVideoTitle(video.title);
     setVideoUrl(video.youtube_url);
@@ -167,7 +179,7 @@ export function AzwLyricsPlaylistsContent() {
 
   const handleVideoSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!blogId || !videoTitle.trim() || !videoUrl.trim()) return;
+    if (!videoTitle.trim() || !videoUrl.trim()) return;
     setVideoFormError("");
     try {
       if (editingVideo) {
@@ -186,7 +198,6 @@ export function AzwLyricsPlaylistsContent() {
           title: videoTitle.trim(),
           youtube_url: videoUrl.trim(),
           description: videoDescription,
-          blog_id: blogId,
           playlist_ids: videoPlaylistIds,
         });
       }
@@ -196,7 +207,7 @@ export function AzwLyricsPlaylistsContent() {
     }
   };
 
-  const handleDeleteVideo = async (video: AzwLyricsVideoApi) => {
+  const handleDeleteVideo = async (video: YoutubeVideoApi) => {
     if (!window.confirm(`Delete "${video.title}"?`)) return;
     await deleteVideo.mutateAsync(video.id);
     if (currentVideo?.id === video.id) setCurrentVideo(null);
@@ -216,18 +227,6 @@ export function AzwLyricsPlaylistsContent() {
     () => videosForGrid.filter((v) => !videoFilter.trim() || v.title.toLowerCase().includes(videoFilter.toLowerCase())),
     [videosForGrid, videoFilter]
   );
-
-  if (!activeBlog) {
-    return (
-      <div className="min-h-screen bg-zinc-50 pb-8 pt-6 dark:bg-zinc-950">
-        <div className="mx-auto max-w-5xl px-4">
-          <div className="rounded-xl bg-white p-6 text-center shadow-lg dark:bg-gray-800">
-            <p className="text-sm text-gray-600 dark:text-gray-300">Select a blog to manage its playlists.</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex min-h-[calc(100vh-3rem)] flex-col bg-zinc-50 transition-colors duration-300 dark:bg-zinc-950">
@@ -267,6 +266,20 @@ export function AzwLyricsPlaylistsContent() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           </button>
+          {unassignedTotal > 0 && (
+            <button
+              type="button"
+              onClick={() => void claimLegacy()}
+              disabled={claimMutation.isPending}
+              title={`Assign ${unassignedQuery.data?.videos ?? 0} existing videos and ${unassignedQuery.data?.playlists ?? 0} playlists to my account`}
+              aria-label="Assign existing videos and playlists to my account"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-blue-400 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50"
+            >
+              <svg className={`h-4 w-4 ${claimMutation.isPending ? "animate-pulse" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+              </svg>
+            </button>
+          )}
           <input
             type="text"
             placeholder={activeTab === "videos" ? "Filter videos…" : "Search playlists…"}
@@ -282,6 +295,12 @@ export function AzwLyricsPlaylistsContent() {
             {activeTab === "videos" ? "+ Add video" : "+ Add playlist"}
           </button>
         </div>
+
+        {claimMessage && (
+          <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-200">
+            {claimMessage}
+          </p>
+        )}
 
         {activeTab === "videos" && (
         <>
@@ -323,16 +342,15 @@ export function AzwLyricsPlaylistsContent() {
             </div>
             <div className="flex flex-col gap-4 lg:flex-row">
               <div className="aspect-video w-full flex-1 overflow-hidden rounded-lg bg-black lg:min-w-0 lg:flex-[3]">
-                <AzwLyricsYouTubePlayer
+                <YoutubePlayer
                   ref={playerRef}
                   videoId={currentVideo.youtube_id ?? ""}
                   onTimeUpdate={setMainPlaybackSec}
                   onDurationChange={setMainDurationSec}
                 />
               </div>
-              <AzwLyricsVideoTimestamps
+              <YoutubeVideoTimestamps
                 videoId={currentVideo.id}
-                blogId={activeBlog.id}
                 filterQuery={timestampFilter}
                 onTimestampPlay={(sec) => playerRef.current?.seekAndPlay(sec)}
                 getCurrentTime={() => playerRef.current?.getCurrentTime() ?? 0}

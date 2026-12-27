@@ -4,10 +4,9 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, field_validator
 
 
-class AzwLyricsPlaylistCreate(BaseModel):
+class YoutubePlaylistCreate(BaseModel):
     name: str
     description: Optional[str] = None
-    blog_id: int
 
     @field_validator("name")
     @classmethod
@@ -17,35 +16,31 @@ class AzwLyricsPlaylistCreate(BaseModel):
         return value.strip()
 
 
-class AzwLyricsPlaylistUpdate(BaseModel):
+class YoutubePlaylistUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
 
 
-class AzwLyricsPlaylistOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class YoutubePlaylistOut(BaseModel):
     id: int
     name: str
     description: Optional[str]
-    blog_id: int
     videos_count: int
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 
 
-class AzwLyricsVideoPlaylistRef(BaseModel):
+class YoutubeVideoPlaylistRef(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
 
 
-class AzwLyricsVideoCreate(BaseModel):
+class YoutubeVideoCreate(BaseModel):
     title: str
     youtube_url: str
     description: Optional[str] = None
-    blog_id: int
     playlist_ids: list[int] = []
 
     @field_validator("title", "youtube_url")
@@ -56,30 +51,26 @@ class AzwLyricsVideoCreate(BaseModel):
         return value.strip()
 
 
-class AzwLyricsVideoUpdate(BaseModel):
+class YoutubeVideoUpdate(BaseModel):
     title: Optional[str] = None
     youtube_url: Optional[str] = None
     description: Optional[str] = None
     playlist_ids: Optional[list[int]] = None
 
 
-class AzwLyricsVideoOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class YoutubeVideoOut(BaseModel):
     id: int
     title: str
     youtube_url: str
     youtube_id: Optional[str]
     thumbnail_url: Optional[str]
     description: Optional[str]
-    blog_id: int
-    playlists: list[AzwLyricsVideoPlaylistRef]
+    playlists: list[YoutubeVideoPlaylistRef]
     created_at: Optional[datetime]
 
 
-class AzwLyricsVideoTimestampCreate(BaseModel):
+class YoutubeVideoTimestampCreate(BaseModel):
     video_id: int
-    blog_id: int
     name: str
     seconds_list: list[int]
 
@@ -99,8 +90,7 @@ class AzwLyricsVideoTimestampCreate(BaseModel):
         return cleaned
 
 
-class AzwLyricsVideoTimestampUpdate(BaseModel):
-    blog_id: int
+class YoutubeVideoTimestampUpdate(BaseModel):
     name: Optional[str] = None
     seconds_list: Optional[list[int]] = None
 
@@ -115,8 +105,7 @@ class AzwLyricsVideoTimestampUpdate(BaseModel):
         return cleaned
 
 
-class AzwLyricsVideoTimestampBulkDelete(BaseModel):
-    blog_id: int
+class YoutubeVideoTimestampBulkDelete(BaseModel):
     ids: list[int]
 
     @field_validator("ids")
@@ -128,7 +117,7 @@ class AzwLyricsVideoTimestampBulkDelete(BaseModel):
         return unique
 
 
-class AzwLyricsVideoTimestampOut(BaseModel):
+class YoutubeVideoTimestampOut(BaseModel):
     id: int
     name: str
     seconds_list: list[int]
