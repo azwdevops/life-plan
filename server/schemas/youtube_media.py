@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class YoutubePlaylistCreate(BaseModel):
@@ -65,8 +65,13 @@ class YoutubeVideoOut(BaseModel):
     youtube_id: Optional[str]
     thumbnail_url: Optional[str]
     description: Optional[str]
+    resume_seconds: int = 0
     playlists: list[YoutubeVideoPlaylistRef]
     created_at: Optional[datetime]
+
+
+class YoutubeVideoPosition(BaseModel):
+    seconds: int = Field(ge=0, le=604800)
 
 
 class YoutubeVideoTimestampCreate(BaseModel):

@@ -2,12 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  useBulkDeleteYoutubeVideoTimestamps,
-  useCreateYoutubeVideoTimestamp,
-  useDeleteYoutubeVideoTimestamp,
-  useUpdateYoutubeVideoTimestamp,
-  useYoutubeVideoTimestamps,
-} from "@/lib/hooks/use-youtube-media";
+  useYoutubeTimestampMutations,
+  useYoutubeTimestamps,
+  type TimestampScope,
+} from "@/lib/hooks/use-youtube-timestamps";
 import type { YoutubeVideoTimestampApi } from "@/lib/api/youtube-media";
 import { YoutubeActionsMenu as ActionsMenu } from "./YoutubeActionsMenu";
 
@@ -32,17 +30,20 @@ function parseSecondsListInput(input: string): number[] {
 
 interface Props {
   videoId: number;
+  scope?: TimestampScope;
   filterQuery?: string;
   onTimestampPlay: (seconds: number) => void;
   getCurrentTime?: () => number;
 }
 
-export function YoutubeVideoTimestamps({ videoId, filterQuery = "", onTimestampPlay, getCurrentTime }: Props) {
-  const { data: timestamps, isLoading } = useYoutubeVideoTimestamps(videoId);
-  const createTimestamp = useCreateYoutubeVideoTimestamp();
-  const updateTimestamp = useUpdateYoutubeVideoTimestamp();
-  const deleteTimestamp = useDeleteYoutubeVideoTimestamp();
-  const bulkDeleteTimestamps = useBulkDeleteYoutubeVideoTimestamps();
+export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery = "", onTimestampPlay, getCurrentTime }: Props) {
+  const { data: timestamps, isLoading } = useYoutubeTimestamps(scope, videoId);
+  const {
+    create: createTimestamp,
+    update: updateTimestamp,
+    remove: deleteTimestamp,
+    bulkRemove: bulkDeleteTimestamps,
+  } = useYoutubeTimestampMutations(scope);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);

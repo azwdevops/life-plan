@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  convertYoutubeWatchVideo,
   createYoutubeWatchVideo,
   deleteYoutubeWatchVideo,
+  getYoutubeWatchPlaylists,
+  getYoutubeWatchPlaylistVideos,
   getYoutubeWatchVideo,
   getYoutubeWatchVideos,
   saveYoutubeWatchPosition,
@@ -12,6 +15,49 @@ import {
 import { useAuth } from "./use-auth";
 
 const LIST_KEY = ["youtube-watch-videos"] as const;
+const PLAYLISTS_KEY = ["youtube-watch-playlists"] as const;
+const PLAYLIST_VIDEOS_KEY = ["youtube-watch-playlist-videos"] as const;
+
+function invalidateWatch(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: LIST_KEY });
+  queryClient.invalidateQueries({ queryKey: PLAYLISTS_KEY });
+  queryClient.invalidateQueries({ queryKey: PLAYLIST_VIDEOS_KEY });
+}
+
+export function useYoutubeWatchPlaylists() {
+  const { token, isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: PLAYLISTS_KEY,
+    queryFn: () => getYoutubeWatchPlaylists(token as string),
+    enabled: Boolean(token) && isAuthenticated,
+    refetchOnMount: "always",
+  });
+}
+
+export function useYoutubeWatchPlaylistVideos(playlistId: number | null) {
+  const { token, isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: [...PLAYLIST_VIDEOS_KEY, playlistId],
+    queryFn: () => getYoutubeWatchPlaylistVideos(token as string, playlistId as number),
+    enabled: playlistId !== null && Boolean(token) && isAuthenticated,
+  });
+}
+
+export function useConvertYoutubeWatchVideo() {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => {
+      if (!token) throw new Error("Not authenticated");
+      return convertYoutubeWatchVideo(token, id);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["youtube-media-videos"] });
+      queryClient.invalidateQueries({ queryKey: ["youtube-media-playlist-videos"] });
+      queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
+    },
+  });
+}
 
 export function useYoutubeWatchVideos() {
   const { token, isAuthenticated } = useAuth();
@@ -44,7 +90,7 @@ export function useCreateYoutubeWatchVideo() {
       if (!token) throw new Error("Not authenticated");
       return createYoutubeWatchVideo(token, data);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: LIST_KEY }),
+    onSuccess: () => invalidateWatch(queryClient),
   });
 }
 
@@ -56,7 +102,7 @@ export function useUpdateYoutubeWatchVideo() {
       if (!token) throw new Error("Not authenticated");
       return updateYoutubeWatchVideo(token, id, data);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: LIST_KEY }),
+    onSuccess: () => invalidateWatch(queryClient),
   });
 }
 
@@ -68,7 +114,7 @@ export function useDeleteYoutubeWatchVideo() {
       if (!token) throw new Error("Not authenticated");
       return deleteYoutubeWatchVideo(token, id);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: LIST_KEY }),
+    onSuccess: () => invalidateWatch(queryClient),
   });
 }
 

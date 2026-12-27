@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -14,10 +14,10 @@ import {
   useYoutubePlaylistVideos,
   useYoutubeVideos,
 } from "@/lib/hooks/use-youtube-media";
-import { useClaimLegacyMedia, useUnassignedLegacyMedia } from "@/lib/hooks/use-youtube-legacy-media";
 import type { YoutubePlaylistApi, YoutubeVideoApi } from "@/lib/api/youtube-media";
 import { RightDrawer } from "@/components/RightDrawer";
-import { YoutubePlayer, type YoutubePlayerHandle } from "./YoutubePlayer";
+import { useYoutubePlayback, useYoutubePlayer } from "@/contexts/YoutubePlayerContext";
+import { YoutubePlayerSlot } from "./YoutubePlayerSlot";
 import { YoutubeVideoTimestamps } from "./YoutubeVideoTimestamps";
 import { YoutubeActionsMenu as ActionsMenu } from "./YoutubeActionsMenu";
 
@@ -50,22 +50,6 @@ export function YoutubeMediaContent() {
 
   const { data: playlists } = useYoutubePlaylists();
   const { data: allVideos } = useYoutubeVideos();
-  const unassignedQuery = useUnassignedLegacyMedia();
-  const claimMutation = useClaimLegacyMedia();
-  const [claimMessage, setClaimMessage] = useState<string | null>(null);
-  const unassignedTotal = (unassignedQuery.data?.videos ?? 0) + (unassignedQuery.data?.playlists ?? 0);
-
-  const claimLegacy = async () => {
-    setClaimMessage(null);
-    try {
-      const result = await claimMutation.mutateAsync();
-      refreshVideos();
-      setClaimMessage(`Assigned ${result.videos} videos and ${result.playlists} playlists to your account.`);
-    } catch (error) {
-      setClaimMessage(error instanceof Error ? error.message : "Could not assign existing videos.");
-    }
-  };
-
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -79,20 +63,17 @@ export function YoutubeMediaContent() {
   };
   const [selectedPlaylist, setSelectedPlaylist] = useState<YoutubePlaylistApi | null>(null);
   const { data: playlistVideos } = useYoutubePlaylistVideos(selectedPlaylist?.id ?? null);
-  const [currentVideo, setCurrentVideo] = useState<YoutubeVideoApi | null>(null);
+  const { session, play, requestClose, closeNow, seekAndPlay, skipBy, getCurrentTime } = useYoutubePlayer();
+  const { playbackSec: mainPlaybackSec, durationSec: mainDurationSec } = useYoutubePlayback();
+  const currentVideo =
+    session?.scope === "media" ? (allVideos ?? []).find((video) => video.id === session.id) ?? null : null;
 
   const [playlistFilter, setPlaylistFilter] = useState("");
   const [videoFilter, setVideoFilter] = useState("");
   const [timestampFilter, setTimestampFilter] = useState("");
-  const [mainPlaybackSec, setMainPlaybackSec] = useState(0);
-  const [mainDurationSec, setMainDurationSec] = useState(0);
-
-  const playerRef = useRef<YoutubePlayerHandle>(null);
 
   useEffect(() => {
     setTimestampFilter("");
-    setMainPlaybackSec(0);
-    setMainDurationSec(0);
   }, [currentVideo?.id]);
 
   const createPlaylist = useCreateYoutubePlaylist();
@@ -153,7 +134,7 @@ export function YoutubeMediaContent() {
     await deletePlaylist.mutateAsync(playlist.id);
     if (selectedPlaylist?.id === playlist.id) {
       setSelectedPlaylist(null);
-      setCurrentVideo(null);
+      if (currentVideo) closeNow();
     }
   };
 
@@ -192,7 +173,6 @@ export function YoutubeMediaContent() {
             playlist_ids: videoPlaylistIds,
           },
         });
-        if (currentVideo?.id === updated.id) setCurrentVideo(updated);
       } else {
         await createVideo.mutateAsync({
           title: videoTitle.trim(),
@@ -210,7 +190,7 @@ export function YoutubeMediaContent() {
   const handleDeleteVideo = async (video: YoutubeVideoApi) => {
     if (!window.confirm(`Delete "${video.title}"?`)) return;
     await deleteVideo.mutateAsync(video.id);
-    if (currentVideo?.id === video.id) setCurrentVideo(null);
+    if (currentVideo?.id === video.id) closeNow();
   };
 
   const togglePlaylistId = (id: number) => {
@@ -266,20 +246,6 @@ export function YoutubeMediaContent() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           </button>
-          {unassignedTotal > 0 && (
-            <button
-              type="button"
-              onClick={() => void claimLegacy()}
-              disabled={claimMutation.isPending}
-              title={`Assign ${unassignedQuery.data?.videos ?? 0} existing videos and ${unassignedQuery.data?.playlists ?? 0} playlists to my account`}
-              aria-label="Assign existing videos and playlists to my account"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-blue-400 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50"
-            >
-              <svg className={`h-4 w-4 ${claimMutation.isPending ? "animate-pulse" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
-              </svg>
-            </button>
-          )}
           <input
             type="text"
             placeholder={activeTab === "videos" ? "Filter videos…" : "Search playlists…"}
@@ -296,12 +262,6 @@ export function YoutubeMediaContent() {
           </button>
         </div>
 
-        {claimMessage && (
-          <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-200">
-            {claimMessage}
-          </p>
-        )}
-
         {activeTab === "videos" && (
         <>
         {currentVideo && (
@@ -313,7 +273,7 @@ export function YoutubeMediaContent() {
               <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
                 <button
                   type="button"
-                  onClick={() => playerRef.current?.skipBy(-10)}
+                  onClick={() => skipBy(-10)}
                   className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-700"
                   aria-label="Skip back 10 seconds"
                 >
@@ -325,7 +285,7 @@ export function YoutubeMediaContent() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => playerRef.current?.skipBy(10)}
+                  onClick={() => skipBy(10)}
                   className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-700"
                   aria-label="Skip ahead 10 seconds"
                 >
@@ -338,22 +298,29 @@ export function YoutubeMediaContent() {
                   onChange={(e) => setTimestampFilter(e.target.value)}
                   className="w-40 rounded border border-zinc-300 px-2 py-1 text-xs dark:border-zinc-600 dark:bg-zinc-900"
                 />
+                <button
+                  type="button"
+                  onClick={requestClose}
+                  aria-label="Close player"
+                  className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+                >
+                  <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
             </div>
             <div className="flex flex-col gap-4 lg:flex-row">
-              <div className="aspect-video w-full flex-1 overflow-hidden rounded-lg bg-black lg:min-w-0 lg:flex-[3]">
-                <YoutubePlayer
-                  ref={playerRef}
-                  videoId={currentVideo.youtube_id ?? ""}
-                  onTimeUpdate={setMainPlaybackSec}
-                  onDurationChange={setMainDurationSec}
-                />
-              </div>
+              <YoutubePlayerSlot
+                scope="media"
+                id={currentVideo.id}
+                className="aspect-video w-full flex-1 overflow-hidden rounded-lg bg-black lg:min-w-0 lg:flex-[3]"
+              />
               <YoutubeVideoTimestamps
                 videoId={currentVideo.id}
                 filterQuery={timestampFilter}
-                onTimestampPlay={(sec) => playerRef.current?.seekAndPlay(sec)}
-                getCurrentTime={() => playerRef.current?.getCurrentTime() ?? 0}
+                onTimestampPlay={seekAndPlay}
+                getCurrentTime={getCurrentTime}
               />
             </div>
             {currentVideo.description && <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-300">{currentVideo.description}</p>}
@@ -379,7 +346,7 @@ export function YoutubeMediaContent() {
             {filteredGridVideos.map((video) => (
               <div
                 key={video.id}
-                onClick={() => setCurrentVideo(video)}
+                onClick={() => play({ scope: "media", id: video.id, title: video.title, youtubeId: video.youtube_id })}
                 className="cursor-pointer overflow-hidden rounded-lg bg-zinc-100 transition-transform hover:scale-[1.02] dark:bg-zinc-700"
               >
                 <div className="relative aspect-video">

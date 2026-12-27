@@ -48,6 +48,15 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def skip_empty_autogenerate(context, revision, directives):
+    if not getattr(config.cmd_opts, "autogenerate", False):
+        return
+    script = directives[0]
+    if script.upgrade_ops.is_empty():
+        directives[:] = []
+        print("No changes detected in the models. No migration generated.")
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -66,6 +75,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        process_revision_directives=skip_empty_autogenerate,
     )
 
     with context.begin_transaction():
@@ -91,7 +101,11 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            process_revision_directives=skip_empty_autogenerate,
+        )
 
         with context.begin_transaction():
             context.run_migrations()

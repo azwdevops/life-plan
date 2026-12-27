@@ -14,6 +14,7 @@ from models.azw_lyrics_playlists import (
     azw_lyrics_playlist_videos,
 )
 from models.user import User
+from models.youtube_watch_video import youtube_watch_video_playlists
 from schemas.youtube_media import (
     YoutubePlaylistCreate,
     YoutubePlaylistOut,
@@ -21,6 +22,7 @@ from schemas.youtube_media import (
     YoutubeVideoCreate,
     YoutubeVideoOut,
     YoutubeVideoPlaylistRef,
+    YoutubeVideoPosition,
     YoutubeVideoTimestampBulkDelete,
     YoutubeVideoTimestampCreate,
     YoutubeVideoTimestampOut,
@@ -43,6 +45,7 @@ _VIDEO_COLUMNS = (
     AzwLyricsVideo.youtube_id,
     AzwLyricsVideo.thumbnail_url,
     AzwLyricsVideo.description,
+    AzwLyricsVideo.resume_seconds,
     AzwLyricsVideo.created_at,
 )
 
@@ -85,6 +88,7 @@ def _videos_out(db: Session, videos: list[AzwLyricsVideo]) -> list[YoutubeVideoO
             youtube_id=video.youtube_id,
             thumbnail_url=video.thumbnail_url,
             description=video.description,
+            resume_seconds=video.resume_seconds or 0,
             playlists=refs.get(video.id, []),
             created_at=video.created_at,
         )
@@ -155,33 +159,6 @@ def _playlists_out(db: Session, playlists: list[AzwLyricsPlaylist]) -> list[Yout
     ]
 
 
-@router.get("/legacy-media/unassigned")
-def get_unassigned_legacy_media(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    videos = db.query(func.count(AzwLyricsVideo.id)).filter(AzwLyricsVideo.user_id.is_(None)).scalar() or 0
-    playlists = db.query(func.count(AzwLyricsPlaylist.id)).filter(AzwLyricsPlaylist.user_id.is_(None)).scalar() or 0
-    return {"videos": videos, "playlists": playlists}
-
-
-@router.post("/legacy-media/claim")
-def claim_unassigned_legacy_media(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    try:
-        videos = (
-            db.query(AzwLyricsVideo)
-            .filter(AzwLyricsVideo.user_id.is_(None))
-            .update({AzwLyricsVideo.user_id: current_user.id}, synchronize_session=False)
-        )
-        playlists = (
-            db.query(AzwLyricsPlaylist)
-            .filter(AzwLyricsPlaylist.user_id.is_(None))
-            .update({AzwLyricsPlaylist.user_id: current_user.id}, synchronize_session=False)
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    return {"videos": videos, "playlists": playlists}
-
-
 @router.get("/playlists", response_model=list[YoutubePlaylistOut])
 def get_playlists(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     playlists = (
@@ -247,6 +224,10 @@ def delete_playlist(
         db.query(func.count(azw_lyrics_playlist_videos.c.video_id))
         .filter(azw_lyrics_playlist_videos.c.playlist_id == playlist.id)
         .scalar()
+    ) or (
+        db.query(func.count(youtube_watch_video_playlists.c.watch_video_id))
+        .filter(youtube_watch_video_playlists.c.playlist_id == playlist.id)
+        .scalar()
     )
     if in_use:
         raise HTTPException(
@@ -288,6 +269,41 @@ def get_videos(db: Session = Depends(get_db), current_user: User = Depends(get_c
         .all()
     )
     return _videos_out(db, videos)
+
+
+@router.get("/videos/{video_id}", response_model=YoutubeVideoOut)
+def get_video(video_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    video = (
+        db.query(AzwLyricsVideo)
+        .options(load_only(*_VIDEO_COLUMNS))
+        .filter(AzwLyricsVideo.id == video_id, AzwLyricsVideo.user_id == current_user.id)
+        .first()
+    )
+    if not video:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
+    return _videos_out(db, [video])[0]
+
+
+@router.put("/videos/{video_id}/position", status_code=status.HTTP_204_NO_CONTENT)
+def save_video_position(
+    video_id: int,
+    payload: YoutubeVideoPosition,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        updated = (
+            db.query(AzwLyricsVideo)
+            .filter(AzwLyricsVideo.id == video_id, AzwLyricsVideo.user_id == current_user.id)
+            .update({AzwLyricsVideo.resume_seconds: payload.seconds}, synchronize_session=False)
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/videos", response_model=YoutubeVideoOut, status_code=status.HTTP_201_CREATED)

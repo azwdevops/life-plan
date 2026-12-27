@@ -23,7 +23,7 @@ interface DropdownMenuProps {
 }
 
 const PANEL_CLASS =
-  "w-32 rounded-lg border border-zinc-200 bg-white py-0.5 shadow-lg dark:border-zinc-700 dark:bg-zinc-800";
+  "min-w-32 w-max max-w-[calc(100vw-1rem)] rounded-lg border border-zinc-200 bg-white py-0.5 shadow-lg dark:border-zinc-700 dark:bg-zinc-800";
 
 export function DropdownMenu({
   items,
@@ -41,9 +41,16 @@ export function DropdownMenu({
     const el = buttonRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
+    const margin = 8;
+    const panelHeight = Math.min(panelRef.current?.offsetHeight ?? 0, window.innerHeight - margin * 2);
+    let top = r.bottom + 4;
+    if (top + panelHeight > window.innerHeight - margin) {
+      const above = r.top - 4 - panelHeight;
+      top = above >= margin ? above : Math.max(margin, window.innerHeight - margin - panelHeight);
+    }
     setFixedPos({
-      top: r.bottom + 4,
-      right: window.innerWidth - r.right,
+      top,
+      right: Math.max(margin, window.innerWidth - r.right),
     });
   }, []);
 
@@ -89,7 +96,7 @@ export function DropdownMenu({
       }
       style={
         overlayOnBody
-          ? { top: fixedPos.top, right: fixedPos.right }
+          ? { top: fixedPos.top, right: fixedPos.right, maxHeight: "calc(100vh - 1rem)", overflowY: "auto" }
           : undefined
       }
       role="menu"

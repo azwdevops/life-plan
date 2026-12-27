@@ -5,6 +5,8 @@ import { useState } from "react";
 import { SidebarProvider } from "@/contexts/SidebarContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { PageHeaderActionsProvider } from "@/contexts/PageHeaderActionsContext";
+import { YoutubePlayerProvider } from "@/contexts/YoutubePlayerContext";
+import { GlobalYoutubePlayer } from "@/components/music-business/GlobalYoutubePlayer";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -28,7 +30,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <SidebarProvider>
-          <PageHeaderActionsProvider>{children}</PageHeaderActionsProvider>
+          <PageHeaderActionsProvider>
+            <YoutubePlayerProvider>
+              {children}
+              <GlobalYoutubePlayer />
+            </YoutubePlayerProvider>
+          </PageHeaderActionsProvider>
         </SidebarProvider>
       </ThemeProvider>
     </QueryClientProvider>

@@ -59,7 +59,11 @@ from models.youtube_promotion import (
     YoutubePromotionType,
     YoutubeVideo,
 )
-from models.youtube_watch_video import YoutubeWatchVideo
+from models.youtube_watch_video import (
+    YoutubeWatchVideo,
+    YoutubeWatchVideoTimestamp,
+    youtube_watch_video_playlists,
+)
 from models.linkedin_page import LinkedinPage, LinkedinPagePostingTime, LinkedinPagePostLog
 from models.ops_guardian_project import OpsGuardianProject
 from models.ops_guardian_project_log import OpsGuardianProjectLog

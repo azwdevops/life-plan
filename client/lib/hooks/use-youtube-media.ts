@@ -1,28 +1,40 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  bulkDeleteYoutubeVideoTimestamps,
   createYoutubePlaylist,
   createYoutubeVideo,
-  createYoutubeVideoTimestamp,
   deleteYoutubePlaylist,
   deleteYoutubeVideo,
-  deleteYoutubeVideoTimestamp,
   fetchYoutubePlaylists,
+  saveYoutubeVideoPosition,
   fetchYoutubePlaylistVideos,
   fetchYoutubeVideos,
-  fetchYoutubeVideoTimestamps,
   updateYoutubePlaylist,
   updateYoutubeVideo,
-  updateYoutubeVideoTimestamp,
 } from "@/lib/api/youtube-media";
 import { useAuth } from "./use-auth";
 
 type Client = ReturnType<typeof useQueryClient>;
 
+function invalidateWatchPlaylists(queryClient: Client) {
+  queryClient.invalidateQueries({ queryKey: ["youtube-watch-playlists"] });
+  queryClient.invalidateQueries({ queryKey: ["youtube-watch-playlist-videos"] });
+  queryClient.invalidateQueries({ queryKey: ["youtube-watch-videos"] });
+}
+
 function invalidateMedia(queryClient: Client) {
   queryClient.invalidateQueries({ queryKey: ["youtube-media-videos"] });
   queryClient.invalidateQueries({ queryKey: ["youtube-media-playlist-videos"] });
   queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
+}
+
+export function useSaveYoutubeVideoPosition() {
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: ({ id, seconds }: { id: number; seconds: number }) => {
+      if (!token) throw new Error("Not authenticated");
+      return saveYoutubeVideoPosition(token, id, seconds);
+    },
+  });
 }
 
 export function useYoutubePlaylists() {
@@ -42,7 +54,10 @@ export function useCreateYoutubePlaylist() {
       if (!token) throw new Error("Not authenticated");
       return createYoutubePlaylist(token, data);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
+      invalidateWatchPlaylists(queryClient);
+    },
   });
 }
 
@@ -54,7 +69,10 @@ export function useUpdateYoutubePlaylist() {
       if (!token) throw new Error("Not authenticated");
       return updateYoutubePlaylist(token, playlistId, data);
     },
-    onSuccess: () => invalidateMedia(queryClient),
+    onSuccess: () => {
+      invalidateMedia(queryClient);
+      invalidateWatchPlaylists(queryClient);
+    },
   });
 }
 
@@ -66,7 +84,10 @@ export function useDeleteYoutubePlaylist() {
       if (!token) throw new Error("Not authenticated");
       return deleteYoutubePlaylist(token, playlistId);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
+      invalidateWatchPlaylists(queryClient);
+    },
   });
 }
 
@@ -127,62 +148,5 @@ export function useDeleteYoutubeVideo() {
       return deleteYoutubeVideo(token, videoId);
     },
     onSuccess: () => invalidateMedia(queryClient),
-  });
-}
-
-export function useYoutubeVideoTimestamps(videoId: number | null) {
-  const { token, isAuthenticated } = useAuth();
-  return useQuery({
-    queryKey: ["youtube-media-video-timestamps", videoId, token],
-    queryFn: () => fetchYoutubeVideoTimestamps(token as string, videoId as number),
-    enabled: Boolean(token) && isAuthenticated && Boolean(videoId),
-  });
-}
-
-export function useCreateYoutubeVideoTimestamp() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (data: { video_id: number; name: string; seconds_list: number[] }) => {
-      if (!token) throw new Error("Not authenticated");
-      return createYoutubeVideoTimestamp(token, data);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["youtube-media-video-timestamps"] }),
-  });
-}
-
-export function useUpdateYoutubeVideoTimestamp() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: ({ timestampId, data }: { timestampId: number; data: { name?: string; seconds_list?: number[] } }) => {
-      if (!token) throw new Error("Not authenticated");
-      return updateYoutubeVideoTimestamp(token, timestampId, data);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["youtube-media-video-timestamps"] }),
-  });
-}
-
-export function useDeleteYoutubeVideoTimestamp() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (timestampId: number) => {
-      if (!token) throw new Error("Not authenticated");
-      return deleteYoutubeVideoTimestamp(token, timestampId);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["youtube-media-video-timestamps"] }),
-  });
-}
-
-export function useBulkDeleteYoutubeVideoTimestamps() {
-  const queryClient = useQueryClient();
-  const { token } = useAuth();
-  return useMutation({
-    mutationFn: (ids: number[]) => {
-      if (!token) throw new Error("Not authenticated");
-      return bulkDeleteYoutubeVideoTimestamps(token, ids);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["youtube-media-video-timestamps"] }),
   });
 }

@@ -1,11 +1,16 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+from schemas.youtube_media import YoutubeVideoPlaylistRef
 
 
 class YoutubeWatchVideoCreate(BaseModel):
     name: str
     url: str
+    playlist_ids: list[int] = []
 
     @field_validator("name")
     @classmethod
@@ -29,7 +34,7 @@ class YoutubeWatchVideoCreate(BaseModel):
 
 
 class YoutubeWatchVideoUpdate(YoutubeWatchVideoCreate):
-    pass
+    playlist_ids: Optional[list[int]] = None
 
 
 class YoutubeWatchVideoPosition(BaseModel):
@@ -37,11 +42,19 @@ class YoutubeWatchVideoPosition(BaseModel):
 
 
 class YoutubeWatchVideoOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: int
     name: str
     url: str
     youtube_video_id: str
     resume_seconds: int
+    playlists: list[YoutubeVideoPlaylistRef]
     created_at: datetime
+
+
+class YoutubeWatchVideoConvertOut(BaseModel):
+    video_id: int
+    created: bool
+    playlists_linked: int
+    playlists_removed: int = 0
+    timestamps_copied: int
+    timestamps_updated: int = 0

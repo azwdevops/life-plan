@@ -40,6 +40,13 @@ class AzwLyricsVideo(Base):
     description = Column(Text, nullable=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     resume_seconds = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    source_watch_video_id = Column(
+        Integer,
+        ForeignKey("youtube_watch_videos.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
     blog_id = Column(Integer, ForeignKey("azw_lyrics_blogs.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -61,6 +68,13 @@ class AzwLyricsVideoTimestamp(Base):
     name = Column(String(255), nullable=False)
     seconds = Column(Integer, nullable=False)
     seconds_cues = Column(JSON, nullable=True)
+    source_watch_timestamp_id = Column(
+        Integer,
+        ForeignKey("youtube_watch_video_timestamps.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

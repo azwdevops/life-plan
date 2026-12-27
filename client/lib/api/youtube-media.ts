@@ -23,6 +23,7 @@ export interface YoutubeVideoApi {
   youtube_id: string | null;
   thumbnail_url: string | null;
   description: string | null;
+  resume_seconds: number;
   playlists: { id: number; name: string }[];
   created_at: string | null;
 }
@@ -91,6 +92,20 @@ export async function fetchYoutubePlaylistVideos(token: string, playlistId: numb
     cache: "no-store",
   });
   return parseOrThrow(response, "Failed to load playlist videos");
+}
+
+export async function fetchYoutubeVideo(token: string, id: number): Promise<YoutubeVideoApi> {
+  const response = await fetch(`${BASE}/videos/${id}`, { headers: jsonHeaders(token), cache: "no-store" });
+  return parseOrThrow(response, "Failed to load video");
+}
+
+export async function saveYoutubeVideoPosition(token: string, id: number, seconds: number): Promise<void> {
+  const response = await fetch(`${BASE}/videos/${id}/position`, {
+    method: "PUT",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ seconds: Math.max(0, Math.floor(seconds)) }),
+  });
+  return parseOrThrow(response, "Failed to save position");
 }
 
 export async function fetchYoutubeVideos(token: string): Promise<YoutubeVideoApi[]> {
