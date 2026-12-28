@@ -64,6 +64,7 @@ from models.youtube_watch_video import (
     YoutubeWatchVideoTimestamp,
     youtube_watch_video_playlists,
 )
+from models.publishing import PublishingBook, PublishingBookPublication, PublishingPlatform
 from models.linkedin_page import LinkedinPage, LinkedinPagePostingTime, LinkedinPagePostLog
 from models.ops_guardian_project import OpsGuardianProject
 from models.ops_guardian_project_log import OpsGuardianProjectLog
@@ -134,4 +135,7 @@ __all__ = [
     "LinkedinPage",
     "LinkedinPagePostingTime",
     "LinkedinPagePostLog",
+    "PublishingBook",
+    "PublishingPlatform",
+    "PublishingBookPublication",
 ]

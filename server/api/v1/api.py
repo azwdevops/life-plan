@@ -41,6 +41,7 @@ from api.v1.endpoints import (
     azw_lyrics,
     youtube_media,
     leetcode,
+    publishing,
 )
 
 api_router = APIRouter()
@@ -180,4 +181,8 @@ api_router.include_router(
     prefix="/leetcode",
     tags=["leetcode"],
 )
-
+api_router.include_router(
+    publishing.router,
+    prefix="/publishing",
+    tags=["publishing"],
+)
