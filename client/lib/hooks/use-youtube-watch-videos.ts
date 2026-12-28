@@ -122,14 +122,20 @@ export function useSaveYoutubeWatchPosition() {
   const queryClient = useQueryClient();
   const { token } = useAuth();
   return useMutation({
-    mutationFn: ({ id, seconds }: { id: number; seconds: number }) => {
+    mutationFn: ({ id, seconds, percent }: { id: number; seconds: number; percent?: number }) => {
       if (!token) throw new Error("Not authenticated");
-      return saveYoutubeWatchPosition(token, id, seconds);
+      return saveYoutubeWatchPosition(token, id, seconds, percent);
     },
-    onSuccess: (_data, { id, seconds }) => {
+    onSuccess: (_data, { id, seconds, percent }) => {
       queryClient.setQueryData<YoutubeWatchVideo[]>(LIST_KEY, (old) =>
         old?.map((video) =>
-          video.id === id ? { ...video, resume_seconds: Math.floor(seconds) } : video
+          video.id === id
+            ? {
+                ...video,
+                resume_seconds: Math.floor(seconds),
+                watched_percent: percent ?? video.watched_percent,
+              }
+            : video
         )
       );
     },

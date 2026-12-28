@@ -39,6 +39,7 @@ class YoutubeWatchVideoUpdate(YoutubeWatchVideoCreate):
 
 class YoutubeWatchVideoPosition(BaseModel):
     seconds: int = Field(ge=0, le=604800)
+    watched_percent: Optional[int] = Field(default=None, ge=0, le=100)
 
 
 class YoutubeWatchVideoOut(BaseModel):
@@ -47,6 +48,7 @@ class YoutubeWatchVideoOut(BaseModel):
     url: str
     youtube_video_id: str
     resume_seconds: int
+    watched_percent: Optional[int]
     playlists: list[YoutubeVideoPlaylistRef]
     created_at: datetime
 

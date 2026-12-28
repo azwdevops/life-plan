@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { useSaveYoutubeWatchPosition } from "@/lib/hooks/use-youtube-watch-videos";
+import { toWatchedPercent } from "@/lib/api/youtube-watch-videos";
 import { useSaveYoutubeVideoPosition } from "@/lib/hooks/use-youtube-media";
 import type { YoutubePlayerHandle } from "@/components/music-business/YoutubePlayer";
 
@@ -102,6 +103,7 @@ export function YoutubePlayerProvider({ children }: { children: ReactNode }) {
   const handleRef = useRef<YoutubePlayerHandle | null>(null);
   const playerReadyRef = useRef(false);
   const segmentRef = useRef<Segment | null>(null);
+  const durationRef = useRef(0);
 
   const commitSession = useCallback((next: PlayerSession | null) => {
     sessionRef.current = next;
@@ -111,6 +113,7 @@ export function YoutubePlayerProvider({ children }: { children: ReactNode }) {
   const setPlayback = useCallback((seconds: number, duration: number) => {
     const sec = Math.floor(seconds);
     const dur = Math.floor(duration);
+    durationRef.current = duration;
     setPlaybackState((prev) =>
       prev.playbackSec === sec && prev.durationSec === dur ? prev : { playbackSec: sec, durationSec: dur }
     );
@@ -121,8 +124,9 @@ export function YoutubePlayerProvider({ children }: { children: ReactNode }) {
     if (!current || !playerReadyRef.current) return;
     const seconds = handleRef.current?.getCurrentTime();
     if (typeof seconds === "number" && Number.isFinite(seconds)) {
-      if (current.scope === "watch") saveWatchPosition({ id: current.id, seconds });
-      else saveMediaPosition({ id: current.id, seconds });
+      if (current.scope === "watch") {
+        saveWatchPosition({ id: current.id, seconds, percent: toWatchedPercent(seconds, durationRef.current) });
+      } else saveMediaPosition({ id: current.id, seconds });
     }
   }, [saveWatchPosition, saveMediaPosition]);
 

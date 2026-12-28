@@ -50,6 +50,7 @@ _OUT_COLUMNS = (
     YoutubeWatchVideo.url,
     YoutubeWatchVideo.youtube_video_id,
     YoutubeWatchVideo.resume_seconds,
+    YoutubeWatchVideo.watched_percent,
     YoutubeWatchVideo.created_at,
 )
 
@@ -126,6 +127,7 @@ def _videos_out(db: Session, videos: list[YoutubeWatchVideo]) -> list[YoutubeWat
             url=video.url,
             youtube_video_id=video.youtube_video_id,
             resume_seconds=video.resume_seconds,
+            watched_percent=video.watched_percent,
             playlists=refs.get(video.id, []),
             created_at=video.created_at,
         )
@@ -445,6 +447,7 @@ def update_video(
     if youtube_video_id != video.youtube_video_id:
         _assert_not_duplicate(db, current_user, youtube_video_id, exclude_id=video.id)
         video.resume_seconds = 0
+        video.watched_percent = None
 
     video.name = payload.name
     video.url = payload.url
@@ -470,11 +473,14 @@ def save_position(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    values = {YoutubeWatchVideo.resume_seconds: payload.seconds}
+    if payload.watched_percent is not None:
+        values[YoutubeWatchVideo.watched_percent] = payload.watched_percent
     try:
         updated = (
             db.query(YoutubeWatchVideo)
             .filter(YoutubeWatchVideo.id == video_id, YoutubeWatchVideo.user_id == current_user.id)
-            .update({YoutubeWatchVideo.resume_seconds: payload.seconds}, synchronize_session=False)
+            .update(values, synchronize_session=False)
         )
         db.commit()
     except Exception:

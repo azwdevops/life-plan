@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DateField, toDateString } from "@/components/DateField";
 import { Dialog } from "@/components/Dialog";
 import { RightDrawer } from "@/components/RightDrawer";
 import { PublishingPlatformsDrawer } from "@/components/music-business/PublishingPlatformsDrawer";
+import { PublishingVoiceSelect } from "@/components/music-business/PublishingVoiceSelect";
+import { PublishingWeekReport } from "@/components/music-business/PublishingWeekReport";
 import { YoutubeActionsMenu } from "@/components/music-business/YoutubeActionsMenu";
+import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { useAuth } from "@/lib/hooks/use-auth";
 import {
   createPublishingBook,
@@ -47,8 +50,9 @@ function publishedDates(book: PublishingBook): Record<number, string> {
 function AddBookDrawer({ open, onClose, token }: { open: boolean; onClose: () => void; token: string }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
+  const [voice, setVoice] = useState("");
   const add = useMutation({
-    mutationFn: () => createPublishingBook(token, title.trim()),
+    mutationFn: () => createPublishingBook(token, { title: title.trim(), audio_voice: voice.trim() || null }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["publishing-books"] });
       onClose();
@@ -59,6 +63,7 @@ function AddBookDrawer({ open, onClose, token }: { open: boolean; onClose: () =>
   useEffect(() => {
     if (!open) return;
     setTitle("");
+    setVoice("");
     reset();
   }, [open, reset]);
 
@@ -78,6 +83,7 @@ function AddBookDrawer({ open, onClose, token }: { open: boolean; onClose: () =>
           maxLength={512}
           className={inputClass}
         />
+        <PublishingVoiceSelect key={String(open)} token={token} value={voice} onChange={setVoice} />
         {add.error && <p className="text-sm text-red-600 dark:text-red-400">{add.error.message}</p>}
         <button type="submit" disabled={!title.trim() || add.isPending} className={`w-full md:w-auto ${primaryClass}`}>
           Add book
@@ -100,11 +106,13 @@ function UpdateBookDrawer({
 }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
+  const [voice, setVoice] = useState("");
   const [dates, setDates] = useState<Record<number, string>>({});
   const save = useMutation({
     mutationFn: (id: number) =>
       updatePublishingBook(token, id, {
         title: title.trim(),
+        audio_voice: voice.trim() || null,
         publications: Object.entries(dates).map(([platformId, date]) => ({
           platform_id: Number(platformId),
           published_on: date,
@@ -120,13 +128,16 @@ function UpdateBookDrawer({
   useEffect(() => {
     if (!book) return;
     setTitle(book.title);
+    setVoice(book.audio_voice ?? "");
     setDates(publishedDates(book));
     reset();
   }, [book, reset]);
 
   const saved = book ? publishedDates(book) : {};
   const changes = book
-    ? (title.trim() !== book.title ? 1 : 0) + platforms.filter((p) => saved[p.id] !== dates[p.id]).length
+    ? (title.trim() !== book.title ? 1 : 0) +
+      (voice.trim() !== (book.audio_voice ?? "") ? 1 : 0) +
+      platforms.filter((p) => saved[p.id] !== dates[p.id]).length
     : 0;
 
   const toggle = (platformId: number, checked: boolean) =>
@@ -163,6 +174,7 @@ function UpdateBookDrawer({
           maxLength={512}
           className={inputClass}
         />
+        <PublishingVoiceSelect key={book?.id ?? "none"} token={token} value={voice} onChange={setVoice} />
         {save.error && <p className="text-sm text-red-600 dark:text-red-400">{save.error.message}</p>}
         {platforms.length === 0 && <p className="text-sm text-zinc-500">No platforms yet. Add them under Platforms.</p>}
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -202,6 +214,16 @@ export function PublishedBooksContent() {
   const [removing, setRemoving] = useState<PublishingBook | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [showReport, setShowReport] = useState(false);
+
+  const headerActions = useMemo(
+    () => [
+      { label: "Add book", onClick: () => setAddOpen(true), icon: <span aria-hidden>➕</span> },
+      { label: "Platforms", onClick: () => setPlatformsOpen(true), icon: <span aria-hidden>🌐</span> },
+    ],
+    []
+  );
+  usePageHeaderActions(headerActions);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 500);
@@ -243,34 +265,32 @@ export function PublishedBooksContent() {
 
   return (
     <div className="space-y-3 p-4 md:px-6">
-      <div className="flex items-center gap-2">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search books"
-          aria-label="Search books"
-          className={`${inputClass} min-w-0 flex-1`}
-        />
-        <button type="button" onClick={() => setAddOpen(true)} className={`shrink-0 whitespace-nowrap ${primaryClass}`}>
-          Add book
-        </button>
-        <button
-          type="button"
-          onClick={() => setPlatformsOpen(true)}
-          className="shrink-0 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          Platforms
-        </button>
-      </div>
+      {!showReport && (
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search books"
+            aria-label="Search books"
+            className={`${inputClass} min-w-0 flex-1`}
+          />
+          <button type="button" onClick={() => setShowReport(true)} className={`shrink-0 whitespace-nowrap ${primaryClass}`}>
+            Weekly report
+          </button>
+        </div>
+      )}
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error.message}</p>}
-      {booksQuery.isLoading && <p className="text-sm text-zinc-500">Loading…</p>}
-      {booksQuery.isSuccess && books.length === 0 && (
+      {(booksQuery.isLoading || platformsQuery.isLoading) && <p className="text-sm text-zinc-500">Loading…</p>}
+      {showReport && booksQuery.isSuccess && platformsQuery.isSuccess && (
+        <PublishingWeekReport books={allBooks} platforms={platforms} onBack={() => setShowReport(false)} />
+      )}
+      {!showReport && booksQuery.isSuccess && books.length === 0 && (
         <p className="text-sm text-zinc-500">{allBooks.length === 0 ? "No books yet." : "No books match your search."}</p>
       )}
 
-      {books.length > 0 && (
+      {!showReport && books.length > 0 && (
         <>
           <div className="space-y-3 md:hidden">
             {books.map((book) => {
@@ -281,6 +301,12 @@ export function PublishedBooksContent() {
                     <p className="min-w-0 break-words text-sm font-semibold text-zinc-900 dark:text-zinc-100">{book.title}</p>
                     {menu(book)}
                   </div>
+                  {book.audio_voice && (
+                    <div className="flex items-center justify-between gap-3 border-b border-zinc-100 py-1.5 text-sm dark:border-zinc-800">
+                      <span className="text-zinc-500 dark:text-zinc-400">Audio voice</span>
+                      <span className="min-w-0 truncate text-zinc-800 dark:text-zinc-200">{book.audio_voice}</span>
+                    </div>
+                  )}
                   <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
                     {platforms.map((platform) => (
                       <div key={platform.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
@@ -314,7 +340,12 @@ export function PublishedBooksContent() {
                   const dates = publishedDates(book);
                   return (
                     <tr key={book.id}>
-                      <td className="px-3 py-2 text-zinc-900 dark:text-zinc-100">{book.title}</td>
+                      <td className="px-3 py-2 text-zinc-900 dark:text-zinc-100">
+                        {book.title}
+                        {book.audio_voice && (
+                          <span className="block text-xs text-zinc-500 dark:text-zinc-400">Voice: {book.audio_voice}</span>
+                        )}
+                      </td>
                       {platforms.map((platform) => (
                         <td key={platform.id} className="px-3 py-2">
                           <Status publishedOn={dates[platform.id]} />

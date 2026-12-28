@@ -13,6 +13,7 @@ export interface YoutubeWatchVideo {
   url: string;
   youtube_video_id: string;
   resume_seconds: number;
+  watched_percent: number | null;
   playlists: { id: number; name: string }[];
   created_at: string;
 }
@@ -104,15 +105,21 @@ export async function deleteYoutubeWatchVideo(token: string, id: number): Promis
   await throwOnError(response, "Failed to delete video");
 }
 
+export function toWatchedPercent(seconds: number, duration: number): number | undefined {
+  if (!(duration > 0)) return undefined;
+  return Math.min(100, Math.max(0, Math.round((seconds / duration) * 100)));
+}
+
 export async function saveYoutubeWatchPosition(
   token: string,
   id: number,
-  seconds: number
+  seconds: number,
+  watchedPercent?: number
 ): Promise<void> {
   const response = await fetch(`${BASE}/${id}/position`, {
     method: "PUT",
     headers: headers(token),
-    body: JSON.stringify({ seconds: Math.max(0, Math.floor(seconds)) }),
+    body: JSON.stringify({ seconds: Math.max(0, Math.floor(seconds)), watched_percent: watchedPercent }),
   });
   await throwOnError(response, "Failed to save position");
 }

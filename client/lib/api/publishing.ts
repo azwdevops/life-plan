@@ -8,6 +8,12 @@ if (!API_BASE_URL) {
 export interface PublishingPlatform {
   id: number;
   name: string;
+  weekly_limit: number | null;
+}
+
+export interface PublishingVoice {
+  id: number;
+  name: string;
 }
 
 export interface PublishingPublication {
@@ -18,6 +24,7 @@ export interface PublishingPublication {
 export interface PublishingBook {
   id: number;
   title: string;
+  audio_voice: string | null;
   publications: PublishingPublication[];
 }
 
@@ -38,8 +45,8 @@ async function request<T>(token: string, path: string, method: string, fallback:
 export const getPublishingBooks = (token: string) =>
   request<PublishingBook[]>(token, "/books", "GET", "Failed to fetch books");
 
-export const createPublishingBook = (token: string, title: string) =>
-  request<PublishingBook>(token, "/books", "POST", "Failed to add book", { title });
+export const createPublishingBook = (token: string, data: Pick<PublishingBook, "title" | "audio_voice">) =>
+  request<PublishingBook>(token, "/books", "POST", "Failed to add book", data);
 
 export const updatePublishingBook = (token: string, id: number, data: Omit<PublishingBook, "id">) =>
   request<PublishingBook>(token, `/books/${id}`, "PUT", "Failed to save book", data);
@@ -50,11 +57,17 @@ export const deletePublishingBook = (token: string, id: number) =>
 export const getPublishingPlatforms = (token: string) =>
   request<PublishingPlatform[]>(token, "/platforms", "GET", "Failed to fetch platforms");
 
-export const createPublishingPlatform = (token: string, name: string) =>
-  request<PublishingPlatform>(token, "/platforms", "POST", "Failed to add platform", { name });
+export const createPublishingPlatform = (token: string, data: Omit<PublishingPlatform, "id">) =>
+  request<PublishingPlatform>(token, "/platforms", "POST", "Failed to add platform", data);
 
-export const renamePublishingPlatform = (token: string, id: number, name: string) =>
-  request<PublishingPlatform>(token, `/platforms/${id}`, "PATCH", "Failed to rename platform", { name });
+export const updatePublishingPlatform = (token: string, id: number, data: Omit<PublishingPlatform, "id">) =>
+  request<PublishingPlatform>(token, `/platforms/${id}`, "PATCH", "Failed to save platform", data);
 
 export const deletePublishingPlatform = (token: string, id: number) =>
   request<void>(token, `/platforms/${id}`, "DELETE", "Failed to remove platform");
+
+export const getPublishingVoices = (token: string) =>
+  request<PublishingVoice[]>(token, "/voices", "GET", "Failed to fetch voices");
+
+export const createPublishingVoice = (token: string, name: string) =>
+  request<PublishingVoice>(token, "/voices", "POST", "Failed to add voice", { name });

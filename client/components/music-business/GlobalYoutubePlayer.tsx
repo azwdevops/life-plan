@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useYoutubePlayer } from "@/contexts/YoutubePlayerContext";
 import { useSaveYoutubeWatchPosition } from "@/lib/hooks/use-youtube-watch-videos";
+import { toWatchedPercent } from "@/lib/api/youtube-watch-videos";
 import { getYoutubeWatchVideo } from "@/lib/api/youtube-watch-videos";
 import { fetchYoutubeVideo } from "@/lib/api/youtube-media";
 import { useSaveYoutubeVideoPosition } from "@/lib/hooks/use-youtube-media";
@@ -265,11 +266,14 @@ export function GlobalYoutubePlayer() {
                 if (state === PLAYER_STATE_PLAYING) setIsPlaying(true);
                 else if (state === PLAYER_STATE_PAUSED || state === PLAYER_STATE_ENDED) setIsPlaying(false);
                 if (state === PLAYER_STATE_ENDED && handleVideoEnded()) return;
-                const save = session.scope === "watch" ? saveWatchPosition : saveMediaPosition;
-                if (state === PLAYER_STATE_PAUSED) {
-                  save({ id: session.id, seconds });
-                } else if (state === PLAYER_STATE_ENDED) {
-                  save({ id: session.id, seconds: 0 });
+                if (state !== PLAYER_STATE_PAUSED && state !== PLAYER_STATE_ENDED) return;
+                const ended = state === PLAYER_STATE_ENDED;
+                const position = { id: session.id, seconds: ended ? 0 : seconds };
+                if (session.scope === "watch") {
+                  const percent = ended ? 100 : toWatchedPercent(seconds, durationRef.current);
+                  saveWatchPosition({ ...position, percent });
+                } else {
+                  saveMediaPosition(position);
                 }
               }}
             />

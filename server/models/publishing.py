@@ -23,6 +23,7 @@ class PublishingBook(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title = Column(String(512), nullable=False)
+    audio_voice = Column(String(120), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -47,6 +48,26 @@ class PublishingPlatform(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name = Column(String(80), nullable=False)
+    weekly_limit = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PublishingVoice(Base):
+    __tablename__ = "publishing_voices"
+    __table_args__ = (
+        Index(
+            "uq_publishing_voices_user_lower_name",
+            "user_id",
+            text("lower(name)"),
+            unique=True,
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name = Column(String(120), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 

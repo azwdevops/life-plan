@@ -597,6 +597,11 @@ export function YoutubeVideosPanel() {
                         </span>
                       )}
                     </span>
+                    {video.watched_percent !== null && (
+                      <span className="ml-auto shrink-0 text-sm font-bold tabular-nums text-green-600 dark:text-green-400">
+                        {video.watched_percent}% watched
+                      </span>
+                    )}
                   </button>
                   <div className="absolute right-1 top-1">
                     <DropdownMenu
