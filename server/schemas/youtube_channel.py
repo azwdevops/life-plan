@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class YoutubeOAuthAuthorizeOut(BaseModel):
@@ -114,3 +114,26 @@ class YoutubeUploadLogOut(BaseModel):
 
 class YoutubeUploadLogUpsert(BaseModel):
     videos_uploaded_count: int
+
+
+class YoutubeTipChannelOut(BaseModel):
+    id: int
+    name: str
+
+
+class YoutubeChannelTipOut(BaseModel):
+    id: int
+    text: str
+    applies_to_all: bool
+    channel_ids: list[int]
+
+
+class YoutubeChannelTipListOut(BaseModel):
+    channels: list[YoutubeTipChannelOut]
+    tips: list[YoutubeChannelTipOut]
+
+
+class YoutubeChannelTipWrite(BaseModel):
+    text: str = Field(..., max_length=2000)
+    applies_to_all: bool = False
+    channel_ids: list[int] = Field(default_factory=list)

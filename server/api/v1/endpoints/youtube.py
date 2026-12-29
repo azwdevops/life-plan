@@ -4,9 +4,9 @@ channels each one owns, and manually sync per-channel stat snapshots."""
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, load_only, selectinload
 
 from api.v1.endpoints.auth import get_current_user
 from core.config import settings
@@ -18,6 +18,7 @@ from models.youtube_channel import (
     YoutubeChannel,
     YoutubeChannelPostingTime,
     YoutubeChannelStat,
+    YoutubeChannelTip,
     YoutubeChannelUploadLog,
 )
 from schemas.youtube_channel import (
@@ -25,10 +26,14 @@ from schemas.youtube_channel import (
     YoutubeAccountUpdate,
     YoutubeChannelOut,
     YoutubeChannelStatOut,
+    YoutubeChannelTipListOut,
+    YoutubeChannelTipOut,
+    YoutubeChannelTipWrite,
     YoutubeChannelUpdate,
     YoutubeOAuthAuthorizeOut,
     YoutubePostingTimeOut,
     YoutubePostingTimeUpsert,
+    YoutubeTipChannelOut,
     YoutubeUploadLogOut,
     YoutubeUploadLogUpsert,
 )
@@ -469,3 +474,116 @@ async def upsert_upload_log(
     db.commit()
     db.refresh(row)
     return row
+
+
+def _tip_to_out(tip: YoutubeChannelTip) -> YoutubeChannelTipOut:
+    return YoutubeChannelTipOut(
+        id=tip.id,
+        text=tip.text,
+        applies_to_all=tip.applies_to_all,
+        channel_ids=[c.id for c in tip.channels],
+    )
+
+
+def _get_owned_tip(db: Session, user: User, tip_id: int) -> YoutubeChannelTip:
+    tip = (
+        db.query(YoutubeChannelTip)
+        .options(selectinload(YoutubeChannelTip.channels).load_only(YoutubeChannel.id))
+        .filter(YoutubeChannelTip.id == tip_id, YoutubeChannelTip.user_id == user.id)
+        .first()
+    )
+    if not tip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tip not found")
+    return tip
+
+
+def _apply_tip_write(
+    db: Session, user: User, tip: YoutubeChannelTip, body: YoutubeChannelTipWrite
+) -> None:
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tip is required")
+    channels = []
+    if not body.applies_to_all:
+        ids = set(body.channel_ids)
+        if not ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Select at least one channel"
+            )
+        channels = (
+            db.query(YoutubeChannel)
+            .options(load_only(YoutubeChannel.id))
+            .join(YoutubeAccount, YoutubeChannel.account_id == YoutubeAccount.id)
+            .filter(YoutubeAccount.user_id == user.id, YoutubeChannel.id.in_(ids))
+            .all()
+        )
+        if len(channels) != len(ids):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Channel not found")
+    tip.text = text
+    tip.applies_to_all = body.applies_to_all
+    tip.channels = channels
+
+
+@router.get("/tips", response_model=YoutubeChannelTipListOut)
+async def list_channel_tips(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    channel_rows = (
+        db.query(YoutubeChannel.id, YoutubeChannel.title, YoutubeChannel.display_name)
+        .join(YoutubeAccount, YoutubeChannel.account_id == YoutubeAccount.id)
+        .filter(YoutubeAccount.user_id == current_user.id)
+        .all()
+    )
+    tips = (
+        db.query(YoutubeChannelTip)
+        .options(selectinload(YoutubeChannelTip.channels).load_only(YoutubeChannel.id))
+        .filter(YoutubeChannelTip.user_id == current_user.id)
+        .order_by(YoutubeChannelTip.created_at.desc(), YoutubeChannelTip.id.desc())
+        .all()
+    )
+    channels = [
+        YoutubeTipChannelOut(id=r.id, name=(r.display_name or "").strip() or r.title)
+        for r in channel_rows
+    ]
+    return YoutubeChannelTipListOut(
+        channels=sorted(channels, key=lambda c: c.name.lower()),
+        tips=[_tip_to_out(t) for t in tips],
+    )
+
+
+@router.post("/tips", response_model=YoutubeChannelTipOut)
+async def create_channel_tip(
+    body: YoutubeChannelTipWrite,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    tip = YoutubeChannelTip(user_id=current_user.id)
+    _apply_tip_write(db, current_user, tip, body)
+    db.add(tip)
+    db.commit()
+    return _tip_to_out(tip)
+
+
+@router.patch("/tips/{tip_id}", response_model=YoutubeChannelTipOut)
+async def update_channel_tip(
+    tip_id: int,
+    body: YoutubeChannelTipWrite,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    tip = _get_owned_tip(db, current_user, tip_id)
+    _apply_tip_write(db, current_user, tip, body)
+    db.commit()
+    return _tip_to_out(tip)
+
+
+@router.delete("/tips/{tip_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_channel_tip(
+    tip_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    db.delete(_get_owned_tip(db, current_user, tip_id))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

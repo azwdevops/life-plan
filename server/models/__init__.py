@@ -51,7 +51,9 @@ from models.youtube_channel import (
     YoutubeChannel,
     YoutubeChannelPostingTime,
     YoutubeChannelStat,
+    YoutubeChannelTip,
     YoutubeChannelUploadLog,
+    youtube_channel_tip_channels,
 )
 from models.youtube_promotion import (
     YoutubeExternalChannel,
@@ -128,6 +130,8 @@ __all__ = [
     "YoutubeAccount",
     "YoutubeChannel",
     "YoutubeChannelStat",
+    "YoutubeChannelTip",
+    "youtube_channel_tip_channels",
     "YoutubeVideo",
     "YoutubeExternalChannel",
     "YoutubePromotionType",

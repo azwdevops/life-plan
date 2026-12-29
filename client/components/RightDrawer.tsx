@@ -7,7 +7,8 @@ import { registerDrawerStackEntry } from "./drawerStack";
 interface RightDrawerProps {
   open: boolean;
   onClose: () => void;
-  title: ReactNode;
+  title?: ReactNode;
+  ariaLabel?: string;
   /** Extra controls shown in the header, between the title and the close button (e.g. a search input, an "Add" button). */
   actions?: ReactNode;
   /** Optional full-width row below the title/actions row, still inside the non-scrolling header (e.g. search inputs + a table header that must align with the body below). Padded to match the body's own horizontal padding. */
@@ -51,6 +52,7 @@ export function RightDrawer({
   open,
   onClose,
   title,
+  ariaLabel,
   actions,
   subHeader,
   children,
@@ -94,7 +96,7 @@ export function RightDrawer({
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === "string" ? title : undefined}
+        aria-label={ariaLabel ?? (typeof title === "string" ? title : undefined)}
         aria-hidden={!open}
         className={`fixed inset-y-0 right-0 flex w-full ${WIDTH_CLASSES[width]} flex-col border-l border-zinc-200 bg-white shadow-xl transition-transform duration-300 ease-in-out dark:border-zinc-700 dark:bg-zinc-900 ${
           open ? "translate-x-0" : "translate-x-full"
@@ -103,6 +105,7 @@ export function RightDrawer({
       >
         <div className="flex shrink-0 flex-col border-b border-zinc-200 dark:border-zinc-800">
           <div className="flex items-start gap-3 px-4 py-2">
+            {title ? (
             <h2
               className={`min-w-0 shrink truncate pt-1.5 text-base font-semibold text-zinc-900 dark:text-zinc-100 ${
                 actions ? "max-w-[45%]" : ""
@@ -111,6 +114,7 @@ export function RightDrawer({
             >
               {title}
             </h2>
+            ) : null}
             {actions ? (
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 {actions}

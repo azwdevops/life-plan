@@ -18,9 +18,11 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Table,
     Text,
     Time,
     UniqueConstraint,
+    false,
     true,
 )
 from sqlalchemy.orm import relationship
@@ -180,3 +182,37 @@ class YoutubeChannelUploadLog(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     channel = relationship("YoutubeChannel", back_populates="upload_logs")
+
+
+youtube_channel_tip_channels = Table(
+    "youtube_channel_tip_channels",
+    Base.metadata,
+    Column(
+        "tip_id",
+        Integer,
+        ForeignKey("youtube_channel_tips.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "channel_id",
+        Integer,
+        ForeignKey("youtube_channels.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+
+class YoutubeChannelTip(Base):
+    __tablename__ = "youtube_channel_tips"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    text = Column(Text, nullable=False)
+    applies_to_all = Column(Boolean, nullable=False, default=False, server_default=false())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    channels = relationship("YoutubeChannel", secondary=youtube_channel_tip_channels)

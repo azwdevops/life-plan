@@ -225,3 +225,64 @@ export async function upsertYoutubeUploadLog(
   await throwOnError(response, "Failed to save upload count");
   return response.json();
 }
+
+export interface YoutubeTipChannel {
+  id: number;
+  name: string;
+}
+
+export interface YoutubeChannelTip {
+  id: number;
+  text: string;
+  applies_to_all: boolean;
+  channel_ids: number[];
+}
+
+export interface YoutubeChannelTipList {
+  channels: YoutubeTipChannel[];
+  tips: YoutubeChannelTip[];
+}
+
+export type YoutubeChannelTipWrite = Omit<YoutubeChannelTip, "id">;
+
+async function youtubeTipRequest(
+  token: string,
+  path: string,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  body?: YoutubeChannelTipWrite
+): Promise<Response> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/youtube/tips${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (handleApiResponse(response)) {
+    throw new Error("Unauthorized");
+  }
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    throw new Error(typeof data?.detail === "string" ? data.detail : "Request failed");
+  }
+  return response;
+}
+
+export async function getYoutubeChannelTips(token: string): Promise<YoutubeChannelTipList> {
+  const response = await youtubeTipRequest(token, "", "GET");
+  return (await response.json()) as YoutubeChannelTipList;
+}
+
+export async function saveYoutubeChannelTip(
+  token: string,
+  tipId: number | null,
+  body: YoutubeChannelTipWrite
+): Promise<void> {
+  if (tipId === null) await youtubeTipRequest(token, "", "POST", body);
+  else await youtubeTipRequest(token, `/${tipId}`, "PATCH", body);
+}
+
+export async function deleteYoutubeChannelTip(token: string, tipId: number): Promise<void> {
+  await youtubeTipRequest(token, `/${tipId}`, "DELETE");
+}

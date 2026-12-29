@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import moment from "moment";
 import { Dialog } from "@/components/Dialog";
+import { QuickTrackerRowMenu } from "@/components/QuickTrackerRowMenu";
 import { RightDrawer } from "@/components/RightDrawer";
+import { SearchableSelect } from "@/components/SearchableSelect";
+import { ALL_CHANNELS, YoutubeTipsTab } from "@/components/YoutubeTipsTab";
 import { useAuth } from "@/lib/hooks/use-auth";
 import {
   TIME_TRACKER_PALETTE,
@@ -21,6 +24,15 @@ import {
   postLowEnergyItem,
   type LowEnergyItemApi,
 } from "@/lib/api/low-energy-items";
+import { getYoutubeChannelTips } from "@/lib/api/youtube";
+
+type QuickTrackerTab = "tracking" | "low-energy" | "youtube-tips";
+
+const TABS: { key: QuickTrackerTab; label: string; searchPlaceholder: string }[] = [
+  { key: "tracking", label: "Tracking", searchPlaceholder: "Search projects…" },
+  { key: "low-energy", label: "Low energy", searchPlaceholder: "Search low-energy items…" },
+  { key: "youtube-tips", label: "YouTube tips", searchPlaceholder: "Search tips…" },
+];
 
 function IconFolder({ className }: { className?: string }) {
   return (
@@ -248,109 +260,6 @@ function GroupRow({ g, onResume }: { g: SubjectGroup; onResume: (g: SubjectGroup
   );
 }
 
-function LowEnergyRowMenu({
-  onEdit,
-  onDeleteClick,
-}: {
-  onEdit: () => void;
-  onDeleteClick: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [menuFixed, setMenuFixed] = useState<{ top: number; right: number } | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  const updateMenuPosition = useCallback(() => {
-    const el = buttonRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const gapBelowButton = 4;
-    // Matches biz-poa's DropdownMenu `offset={{x,y}}` convention; small nudge
-    // since this trigger is a small icon button inside a bordered list row.
-    const offset = { x: -16, y: -44 };
-    setMenuFixed({
-      top: r.bottom + gapBelowButton + offset.y,
-      right: window.innerWidth - r.right - offset.x,
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) {
-      setMenuFixed(null);
-      return;
-    }
-    updateMenuPosition();
-    const onScrollOrResize = () => updateMenuPosition();
-    window.addEventListener("scroll", onScrollOrResize, true);
-    window.addEventListener("resize", onScrollOrResize);
-    return () => {
-      window.removeEventListener("scroll", onScrollOrResize, true);
-      window.removeEventListener("resize", onScrollOrResize);
-    };
-  }, [open, updateMenuPosition]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
-
-  return (
-    <div className="flex justify-end" ref={rootRef}>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label="More actions"
-        onClick={() => setOpen((o) => !o)}
-        className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-      >
-        <svg className="h-5 w-5" viewBox="0 0 17 17" fill="currentColor" aria-hidden>
-          <path d="M16 2v2h-11v-2h11zM5 9h11v-2h-11v2zM5 14h11v-2h-11v2zM2 2c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 7c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1zM2 12c-0.552 0-1 0.447-1 1s0.448 1 1 1 1-0.447 1-1-0.448-1-1-1z" />
-        </svg>
-      </button>
-      {open && menuFixed ? (
-        <ul
-          className="fixed z-[70] min-w-32 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-600 dark:bg-zinc-900"
-          style={{ top: menuFixed.top, right: menuFixed.right }}
-          role="menu"
-        >
-          <li role="none">
-            <button
-              type="button"
-              role="menuitem"
-              className="w-full px-3 py-2 text-left text-zinc-800 hover:bg-zinc-50 dark:text-zinc-200 dark:hover:bg-zinc-800"
-              onClick={() => {
-                setOpen(false);
-                onEdit();
-              }}
-            >
-              Edit
-            </button>
-          </li>
-          <li role="none">
-            <button
-              type="button"
-              role="menuitem"
-              className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-              onClick={() => {
-                setOpen(false);
-                onDeleteClick();
-              }}
-            >
-              Delete
-            </button>
-          </li>
-        </ul>
-      ) : null}
-    </div>
-  );
-}
-
 function LowEnergyRow({
   item,
   isEditing,
@@ -406,7 +315,7 @@ function LowEnergyRow({
       <p className="min-w-0 flex-1 truncate text-sm text-zinc-900 dark:text-zinc-100">
         {item.text}
       </p>
-      <LowEnergyRowMenu onEdit={onStartEdit} onDeleteClick={onDelete} />
+      <QuickTrackerRowMenu onEdit={onStartEdit} onDeleteClick={onDelete} />
     </li>
   );
 }
@@ -419,13 +328,16 @@ export function QuickTrackerDrawer({
   onClose: () => void;
 }) {
   const { token } = useAuth();
-  const [tab, setTab] = useState<"tracking" | "low-energy">("tracking");
+  const [tab, setTab] = useState<QuickTrackerTab>("tracking");
   const [search, setSearch] = useState("");
   // Fetching is manual (via the refresh icon) after the first load - these
   // queries never auto-refetch just because the drawer re-opens or the tab
   // is switched back to.
   const entriesFetchedRef = useRef(false);
   const lowEnergyFetchedRef = useRef(false);
+  const youtubeTipsFetchedRef = useRef(false);
+  const [channelFilter, setChannelFilter] = useState<string | number>(ALL_CHANNELS);
+  const [youtubeTipAddOpen, setYoutubeTipAddOpen] = useState(false);
   const entriesQuery = useQuery({
     queryKey: ["quick-tracker-recent-entries"],
     queryFn: () => listRecentTimeEntries(token!, 2000),
@@ -436,6 +348,11 @@ export function QuickTrackerDrawer({
   const lowEnergyQuery = useQuery({
     queryKey: ["low-energy-items", token],
     queryFn: () => fetchLowEnergyItems(token!),
+    enabled: false,
+  });
+  const youtubeTipsQuery = useQuery({
+    queryKey: ["youtube-channel-tips", token],
+    queryFn: () => getYoutubeChannelTips(token!),
     enabled: false,
   });
   const lowEnergyItems = useMemo(
@@ -460,6 +377,8 @@ export function QuickTrackerDrawer({
       setLowEnergyError(null);
       setEditingLowEnergyId(null);
       setDeleteLowEnergyConfirm(null);
+      setYoutubeTipAddOpen(false);
+      setChannelFilter(ALL_CHANNELS);
     }
   }, [open]);
 
@@ -475,6 +394,10 @@ export function QuickTrackerDrawer({
       lowEnergyFetchedRef.current = true;
       void lowEnergyQuery.refetch();
     }
+    if (tab === "youtube-tips" && !youtubeTipsFetchedRef.current) {
+      youtubeTipsFetchedRef.current = true;
+      void youtubeTipsQuery.refetch();
+    }
     // entriesQuery/lowEnergyQuery intentionally excluded - refetch is stable
     // enough for this one-shot-per-tab trigger, and including them would
     // re-run this effect on every fetch.
@@ -482,10 +405,11 @@ export function QuickTrackerDrawer({
   }, [open, tab, token]);
 
   const handleManualRefresh = () => {
-    if (tab === "tracking") void entriesQuery.refetch();
-    else void lowEnergyQuery.refetch();
+    void activeQuery.refetch();
   };
-  const isRefreshing = tab === "tracking" ? entriesQuery.isFetching : lowEnergyQuery.isFetching;
+  const activeQuery =
+    tab === "tracking" ? entriesQuery : tab === "low-energy" ? lowEnergyQuery : youtubeTipsQuery;
+  const isRefreshing = activeQuery.isFetching;
 
   // A plain `invalidateQueries` wouldn't refetch this - it's permanently
   // `enabled: false` now, so only an explicit refetch() (here, or from the
@@ -552,12 +476,31 @@ export function QuickTrackerDrawer({
   const handleResume = (g: SubjectGroup) => resumeGroup(g, onClose);
   const searchTerm = search.trim().toLowerCase();
 
+  const tabButtons = (
+    <div className="flex w-full overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-600">
+      {TABS.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          onClick={() => setTab(t.key)}
+          className={`flex-1 whitespace-nowrap px-3 py-1.5 text-sm font-medium transition-colors ${
+            tab === t.key
+              ? "bg-emerald-600 text-white"
+              : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <>
     <RightDrawer
       open={open}
       onClose={onClose}
-      title="Resume tracking"
+      ariaLabel="Resume tracking"
       width="5xl"
       actions={
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -565,9 +508,9 @@ export function QuickTrackerDrawer({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={tab === "tracking" ? "Search projects…" : "Search low-energy items…"}
+            placeholder={TABS.find((t) => t.key === tab)?.searchPlaceholder}
             aria-label="Search"
-            className="min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            className="min-w-0 flex-1 rounded-lg md:min-w-[160px] border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
           />
           <button
             type="button"
@@ -579,47 +522,56 @@ export function QuickTrackerDrawer({
           >
             <IconRefresh className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
           </button>
-          <div className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-600">
-            <button
-              type="button"
-              onClick={() => setTab("tracking")}
-              className={`px-3 py-1.5 text-sm font-medium transition-colors ${
-                tab === "tracking"
-                  ? "bg-emerald-600 text-white"
-                  : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-              }`}
-            >
-              Tracking
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("low-energy")}
-              className={`px-3 py-1.5 text-sm font-medium transition-colors ${
-                tab === "low-energy"
-                  ? "bg-emerald-600 text-white"
-                  : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-              }`}
-            >
-              Low energy
-            </button>
-          </div>
-          {tab === "low-energy" ? (
+          {tab !== "tracking" ? (
             <button
               type="button"
               onClick={() => {
+                if (tab === "youtube-tips") {
+                  setYoutubeTipAddOpen(true);
+                  return;
+                }
                 setNewLowEnergyText("");
                 setLowEnergyError(null);
                 setLowEnergyAddOpen(true);
               }}
-              className="shrink-0 rounded-md bg-emerald-600 px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              aria-label="Add"
+              title="Add"
+              className="shrink-0 rounded-md bg-emerald-600 p-1.5 text-white hover:bg-emerald-700"
             >
-              Add
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+              </svg>
             </button>
+          ) : null}
+          <div className="hidden shrink-0 md:flex">{tabButtons}</div>
+          {tab === "youtube-tips" ? (
+            <SearchableSelect
+              className="w-full md:w-52 [&_input]:py-1.5 [&_input]:text-sm"
+              options={[
+                { value: ALL_CHANNELS, label: "All" },
+                ...(youtubeTipsQuery.data?.channels ?? []).map((c) => ({ value: c.id, label: c.name })),
+              ]}
+              value={channelFilter}
+              onChange={setChannelFilter}
+              placeholder="Filter by channel"
+            />
           ) : null}
         </div>
       }
+      subHeader={<div className="flex md:hidden">{tabButtons}</div>}
     >
-      {tab === "low-energy" ? (
+      {tab === "youtube-tips" ? (
+        <YoutubeTipsTab
+          data={youtubeTipsQuery.data}
+          isLoading={youtubeTipsQuery.isLoading}
+          loadError={youtubeTipsQuery.error}
+          onChanged={() => void youtubeTipsQuery.refetch()}
+          search={search}
+          channelFilter={channelFilter}
+          addOpen={youtubeTipAddOpen}
+          onAddClose={() => setYoutubeTipAddOpen(false)}
+        />
+      ) : tab === "low-energy" ? (
         <div className="flex flex-col gap-3">
           {lowEnergyAddOpen ? (
             <div className="space-y-2 rounded-md border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-800/50">
