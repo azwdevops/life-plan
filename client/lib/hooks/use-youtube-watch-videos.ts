@@ -1,14 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  convertYoutubeWatchVideo,
+  bulkUpdateYoutubeWatchPlaylists,
+  createYoutubeWatchPlaylist,
   createYoutubeWatchVideo,
+  deleteYoutubeWatchPlaylist,
   deleteYoutubeWatchVideo,
+  getYoutubeQueueTimestamps,
   getYoutubeWatchPlaylists,
-  getYoutubeWatchPlaylistVideos,
   getYoutubeWatchVideo,
   getYoutubeWatchVideos,
   saveYoutubeWatchPosition,
+  updateYoutubeWatchPlaylist,
   updateYoutubeWatchVideo,
+  type YoutubeBulkPlaylistInput,
+  type YoutubeWatchPlaylistInput,
   type YoutubeWatchVideo,
   type YoutubeWatchVideoInput,
 } from "@/lib/api/youtube-watch-videos";
@@ -16,12 +21,10 @@ import { useAuth } from "./use-auth";
 
 const LIST_KEY = ["youtube-watch-videos"] as const;
 const PLAYLISTS_KEY = ["youtube-watch-playlists"] as const;
-const PLAYLIST_VIDEOS_KEY = ["youtube-watch-playlist-videos"] as const;
 
 function invalidateWatch(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: LIST_KEY });
   queryClient.invalidateQueries({ queryKey: PLAYLISTS_KEY });
-  queryClient.invalidateQueries({ queryKey: PLAYLIST_VIDEOS_KEY });
 }
 
 export function useYoutubeWatchPlaylists() {
@@ -34,28 +37,39 @@ export function useYoutubeWatchPlaylists() {
   });
 }
 
-export function useYoutubeWatchPlaylistVideos(playlistId: number | null) {
-  const { token, isAuthenticated } = useAuth();
-  return useQuery({
-    queryKey: [...PLAYLIST_VIDEOS_KEY, playlistId],
-    queryFn: () => getYoutubeWatchPlaylistVideos(token as string, playlistId as number),
-    enabled: playlistId !== null && Boolean(token) && isAuthenticated,
+export function useCreateYoutubeWatchPlaylist() {
+  const queryClient = useQueryClient();
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: (data: YoutubeWatchPlaylistInput) => {
+      if (!token) throw new Error("Not authenticated");
+      return createYoutubeWatchPlaylist(token, data);
+    },
+    onSuccess: () => invalidateWatch(queryClient),
   });
 }
 
-export function useConvertYoutubeWatchVideo() {
-  const { token } = useAuth();
+export function useUpdateYoutubeWatchPlaylist() {
   const queryClient = useQueryClient();
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: number; data: YoutubeWatchPlaylistInput }) => {
+      if (!token) throw new Error("Not authenticated");
+      return updateYoutubeWatchPlaylist(token, id, data);
+    },
+    onSuccess: () => invalidateWatch(queryClient),
+  });
+}
+
+export function useDeleteYoutubeWatchPlaylist() {
+  const queryClient = useQueryClient();
+  const { token } = useAuth();
   return useMutation({
     mutationFn: (id: number) => {
       if (!token) throw new Error("Not authenticated");
-      return convertYoutubeWatchVideo(token, id);
+      return deleteYoutubeWatchPlaylist(token, id);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["youtube-media-videos"] });
-      queryClient.invalidateQueries({ queryKey: ["youtube-media-playlist-videos"] });
-      queryClient.invalidateQueries({ queryKey: ["youtube-media-playlists"] });
-    },
+    onSuccess: () => invalidateWatch(queryClient),
   });
 }
 
@@ -139,5 +153,27 @@ export function useSaveYoutubeWatchPosition() {
         )
       );
     },
+  });
+}
+
+export function useLoadYoutubeQueueTimestamps() {
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: (videoIds: number[]) => {
+      if (!token) throw new Error("Not authenticated");
+      return getYoutubeQueueTimestamps(token, videoIds);
+    },
+  });
+}
+
+export function useBulkUpdateYoutubeWatchPlaylists() {
+  const queryClient = useQueryClient();
+  const { token } = useAuth();
+  return useMutation({
+    mutationFn: (data: YoutubeBulkPlaylistInput) => {
+      if (!token) throw new Error("Not authenticated");
+      return bulkUpdateYoutubeWatchPlaylists(token, data);
+    },
+    onSuccess: () => invalidateWatch(queryClient),
   });
 }

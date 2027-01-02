@@ -8,28 +8,25 @@ from sqlalchemy.orm import Session, load_only
 
 from api.v1.endpoints.auth import get_current_user
 from core.database import get_db
-from models.azw_lyrics_playlists import (
-    AzwLyricsPlaylist,
-    AzwLyricsVideo,
-    AzwLyricsVideoTimestamp,
-    azw_lyrics_playlist_videos,
-)
+from models.azw_lyrics_playlists import AzwLyricsPlaylist
 from models.user import User
 from models.youtube_watch_video import (
     YoutubeWatchVideo,
     YoutubeWatchVideoTimestamp,
     youtube_watch_video_playlists,
 )
-from schemas.youtube_media import (
+from schemas.youtube_watch_video import (
+    YoutubeBulkPlaylistUpdate,
+    YoutubePlaylistCreate,
     YoutubePlaylistOut,
+    YoutubePlaylistUpdate,
+    YoutubeTimestampQueueOut,
+    YoutubeTimestampQueueRequest,
     YoutubeVideoPlaylistRef,
     YoutubeVideoTimestampBulkDelete,
     YoutubeVideoTimestampCreate,
     YoutubeVideoTimestampOut,
     YoutubeVideoTimestampUpdate,
-)
-from schemas.youtube_watch_video import (
-    YoutubeWatchVideoConvertOut,
     YoutubeWatchVideoCreate,
     YoutubeWatchVideoOut,
     YoutubeWatchVideoPosition,
@@ -73,6 +70,51 @@ def _owned_video(db: Session, user: User, video_id: int) -> YoutubeWatchVideo:
     if not video:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
     return video
+
+
+def _owned_playlist(db: Session, user: User, playlist_id: int) -> AzwLyricsPlaylist:
+    playlist = (
+        db.query(AzwLyricsPlaylist)
+        .options(
+            load_only(
+                AzwLyricsPlaylist.id,
+                AzwLyricsPlaylist.name,
+                AzwLyricsPlaylist.description,
+                AzwLyricsPlaylist.created_at,
+                AzwLyricsPlaylist.updated_at,
+            )
+        )
+        .filter(AzwLyricsPlaylist.id == playlist_id, AzwLyricsPlaylist.user_id == user.id)
+        .first()
+    )
+    if not playlist:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playlist not found")
+    return playlist
+
+
+def _playlists_out(db: Session, playlists: list[AzwLyricsPlaylist]) -> list[YoutubePlaylistOut]:
+    counts = {}
+    if playlists:
+        counts = dict(
+            db.query(
+                youtube_watch_video_playlists.c.playlist_id,
+                func.count(youtube_watch_video_playlists.c.watch_video_id),
+            )
+            .filter(youtube_watch_video_playlists.c.playlist_id.in_([p.id for p in playlists]))
+            .group_by(youtube_watch_video_playlists.c.playlist_id)
+            .all()
+        )
+    return [
+        YoutubePlaylistOut(
+            id=playlist.id,
+            name=playlist.name,
+            description=playlist.description,
+            videos_count=counts.get(playlist.id, 0),
+            created_at=playlist.created_at,
+            updated_at=playlist.updated_at,
+        )
+        for playlist in playlists
+    ]
 
 
 def _owned_playlists(db: Session, user: User, playlist_ids: list[int]) -> list[AzwLyricsPlaylist]:
@@ -187,58 +229,73 @@ def list_playlists(
         .order_by(AzwLyricsPlaylist.name)
         .all()
     )
-    counts = {}
-    if playlists:
-        counts = dict(
-            db.query(
-                youtube_watch_video_playlists.c.playlist_id,
-                func.count(youtube_watch_video_playlists.c.watch_video_id),
-            )
-            .filter(youtube_watch_video_playlists.c.playlist_id.in_([p.id for p in playlists]))
-            .group_by(youtube_watch_video_playlists.c.playlist_id)
-            .all()
-        )
-    return [
-        YoutubePlaylistOut(
-            id=playlist.id,
-            name=playlist.name,
-            description=playlist.description,
-            videos_count=counts.get(playlist.id, 0),
-            created_at=playlist.created_at,
-            updated_at=playlist.updated_at,
-        )
-        for playlist in playlists
-    ]
+    return _playlists_out(db, playlists)
 
 
-@router.get("/playlists/{playlist_id}/videos", response_model=list[YoutubeWatchVideoOut])
-def list_playlist_videos(
+@router.post("/playlists", response_model=YoutubePlaylistOut, status_code=status.HTTP_201_CREATED)
+def create_playlist(
+    payload: YoutubePlaylistCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    playlist = AzwLyricsPlaylist(name=payload.name, description=payload.description, user_id=current_user.id)
+    try:
+        db.add(playlist)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(playlist)
+    return _playlists_out(db, [playlist])[0]
+
+
+@router.put("/playlists/{playlist_id}", response_model=YoutubePlaylistOut)
+def update_playlist(
+    playlist_id: int,
+    payload: YoutubePlaylistUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        playlist = _owned_playlist(db, current_user, playlist_id)
+        if payload.name is not None:
+            playlist.name = payload.name.strip() or playlist.name
+        if payload.description is not None:
+            playlist.description = payload.description
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(playlist)
+    return _playlists_out(db, [playlist])[0]
+
+
+@router.delete("/playlists/{playlist_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_playlist(
     playlist_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    owned = (
-        db.query(AzwLyricsPlaylist.id)
-        .filter(AzwLyricsPlaylist.id == playlist_id, AzwLyricsPlaylist.user_id == current_user.id)
-        .first()
-    )
-    if not owned:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playlist not found")
-    videos = (
-        db.query(YoutubeWatchVideo)
-        .options(load_only(*_OUT_COLUMNS))
-        .join(
-            youtube_watch_video_playlists,
-            youtube_watch_video_playlists.c.watch_video_id == YoutubeWatchVideo.id,
+    try:
+        playlist = _owned_playlist(db, current_user, playlist_id)
+        in_use = (
+            db.query(youtube_watch_video_playlists.c.watch_video_id)
+            .filter(youtube_watch_video_playlists.c.playlist_id == playlist.id)
+            .first()
         )
-        .filter(
-            youtube_watch_video_playlists.c.playlist_id == playlist_id,
-            YoutubeWatchVideo.user_id == current_user.id,
+        if in_use:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot delete playlist with videos. Please remove all videos first.",
+            )
+        db.query(AzwLyricsPlaylist).filter(AzwLyricsPlaylist.id == playlist.id).delete(
+            synchronize_session=False
         )
-        .order_by(YoutubeWatchVideo.created_at.desc(), YoutubeWatchVideo.id.desc())
-        .all()
-    )
-    return _videos_out(db, videos)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("", response_model=YoutubeWatchVideoOut, status_code=status.HTTP_201_CREATED)
@@ -274,6 +331,91 @@ def create_video(
         raise
     db.refresh(video)
     return _videos_out(db, [video])[0]
+
+
+@router.post("/bulk-playlists", status_code=status.HTTP_204_NO_CONTENT)
+def bulk_update_playlists(
+    payload: YoutubeBulkPlaylistUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        video_ids = [
+            row.id
+            for row in db.query(YoutubeWatchVideo.id)
+            .filter(YoutubeWatchVideo.id.in_(payload.video_ids), YoutubeWatchVideo.user_id == current_user.id)
+            .all()
+        ]
+        wanted_ids = payload.add_playlist_ids + payload.remove_playlist_ids
+        owned_ids = {
+            row.id
+            for row in db.query(AzwLyricsPlaylist.id)
+            .filter(AzwLyricsPlaylist.id.in_(wanted_ids), AzwLyricsPlaylist.user_id == current_user.id)
+            .all()
+        }
+        add_ids = owned_ids.intersection(payload.add_playlist_ids)
+        remove_ids = owned_ids.intersection(payload.remove_playlist_ids) - add_ids
+        links = youtube_watch_video_playlists.c
+        if video_ids and remove_ids:
+            db.execute(
+                youtube_watch_video_playlists.delete().where(
+                    links.watch_video_id.in_(video_ids), links.playlist_id.in_(remove_ids)
+                )
+            )
+        if video_ids and add_ids:
+            existing = {
+                (row.watch_video_id, row.playlist_id)
+                for row in db.query(links.watch_video_id, links.playlist_id)
+                .filter(links.watch_video_id.in_(video_ids), links.playlist_id.in_(add_ids))
+                .all()
+            }
+            missing = [
+                {"watch_video_id": video_id, "playlist_id": playlist_id}
+                for video_id in video_ids
+                for playlist_id in add_ids
+                if (video_id, playlist_id) not in existing
+            ]
+            if missing:
+                db.execute(youtube_watch_video_playlists.insert(), missing)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/timestamps/queue", response_model=list[YoutubeTimestampQueueOut])
+def list_queue_timestamps(
+    payload: YoutubeTimestampQueueRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(
+            YoutubeWatchVideoTimestamp.id,
+            YoutubeWatchVideoTimestamp.video_id,
+            YoutubeWatchVideoTimestamp.name,
+            YoutubeWatchVideoTimestamp.seconds,
+            YoutubeWatchVideoTimestamp.seconds_cues,
+            YoutubeWatchVideoTimestamp.end_seconds,
+        )
+        .join(YoutubeWatchVideo, YoutubeWatchVideoTimestamp.video_id == YoutubeWatchVideo.id)
+        .filter(
+            YoutubeWatchVideoTimestamp.video_id.in_(payload.video_ids),
+            YoutubeWatchVideo.user_id == current_user.id,
+        )
+        .all()
+    )
+    return [
+        YoutubeTimestampQueueOut(
+            id=row.id,
+            video_id=row.video_id,
+            name=row.name,
+            seconds_list=_cues_list(row),
+            end_seconds=row.end_seconds,
+        )
+        for row in rows
+    ]
 
 
 @router.post("/timestamps", response_model=YoutubeVideoTimestampOut, status_code=status.HTTP_201_CREATED)
@@ -489,144 +631,6 @@ def save_position(
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.post("/{video_id}/convert", response_model=YoutubeWatchVideoConvertOut)
-def convert_to_playlists_and_videos(
-    video_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    source = _owned_video(db, current_user, video_id)
-    playlist_ids = [
-        row[0]
-        for row in db.query(youtube_watch_video_playlists.c.playlist_id)
-        .join(AzwLyricsPlaylist, AzwLyricsPlaylist.id == youtube_watch_video_playlists.c.playlist_id)
-        .filter(
-            youtube_watch_video_playlists.c.watch_video_id == source.id,
-            AzwLyricsPlaylist.user_id == current_user.id,
-        )
-        .all()
-    ]
-    source_timestamps = (
-        db.query(YoutubeWatchVideoTimestamp)
-        .filter(YoutubeWatchVideoTimestamp.video_id == source.id)
-        .all()
-    )
-
-    try:
-        target = (
-            db.query(AzwLyricsVideo)
-            .filter(
-                AzwLyricsVideo.user_id == current_user.id,
-                AzwLyricsVideo.source_watch_video_id == source.id,
-            )
-            .first()
-        )
-        if target is None:
-            target = (
-                db.query(AzwLyricsVideo)
-                .filter(
-                    AzwLyricsVideo.user_id == current_user.id,
-                    AzwLyricsVideo.youtube_id == source.youtube_video_id,
-                    AzwLyricsVideo.source_watch_video_id.is_(None),
-                )
-                .first()
-            )
-        created = target is None
-        if created:
-            target = AzwLyricsVideo(user_id=current_user.id)
-            db.add(target)
-        target.title = source.name
-        target.youtube_url = source.url
-        target.youtube_id = source.youtube_video_id
-        target.thumbnail_url = f"https://img.youtube.com/vi/{source.youtube_video_id}/maxresdefault.jpg"
-        target.source_watch_video_id = source.id
-        db.flush()
-
-        existing_links = {
-            row[0]
-            for row in db.query(azw_lyrics_playlist_videos.c.playlist_id)
-            .filter(azw_lyrics_playlist_videos.c.video_id == target.id)
-            .all()
-        }
-        wanted_links = set(playlist_ids)
-        new_links = [pid for pid in playlist_ids if pid not in existing_links]
-        stale_links = [pid for pid in existing_links if pid not in wanted_links]
-        if stale_links:
-            db.execute(
-                azw_lyrics_playlist_videos.delete().where(
-                    azw_lyrics_playlist_videos.c.video_id == target.id,
-                    azw_lyrics_playlist_videos.c.playlist_id.in_(stale_links),
-                )
-            )
-        if new_links:
-            db.execute(
-                azw_lyrics_playlist_videos.insert(),
-                [{"playlist_id": pid, "video_id": target.id} for pid in new_links],
-            )
-
-        target_stamps = (
-            db.query(AzwLyricsVideoTimestamp)
-            .filter(AzwLyricsVideoTimestamp.video_id == target.id)
-            .all()
-        )
-        linked_stamps = {
-            stamp.source_watch_timestamp_id: stamp
-            for stamp in target_stamps
-            if stamp.source_watch_timestamp_id is not None
-        }
-        unlinked_stamps = {}
-        for stamp in target_stamps:
-            if stamp.source_watch_timestamp_id is None:
-                unlinked_stamps.setdefault((stamp.name, tuple(_cues_list(stamp))), []).append(stamp)
-
-        copied = 0
-        updated_stamps = 0
-        for stamp in source_timestamps:
-            cues = _cues_list(stamp)
-            existing = linked_stamps.get(stamp.id)
-            if existing is not None:
-                if (
-                    existing.name != stamp.name
-                    or _cues_list(existing) != cues
-                    or existing.end_seconds != stamp.end_seconds
-                ):
-                    existing.name = stamp.name
-                    existing.seconds = cues[0]
-                    existing.seconds_cues = cues
-                    existing.end_seconds = stamp.end_seconds
-                    updated_stamps += 1
-                continue
-            candidates = unlinked_stamps.get((stamp.name, tuple(cues)))
-            if candidates:
-                matched = candidates.pop()
-                matched.source_watch_timestamp_id = stamp.id
-                matched.end_seconds = stamp.end_seconds
-                continue
-            db.add(
-                AzwLyricsVideoTimestamp(
-                    video_id=target.id,
-                    name=stamp.name,
-                    seconds=cues[0],
-                    seconds_cues=cues,
-                    end_seconds=stamp.end_seconds,
-                    source_watch_timestamp_id=stamp.id,
-                )
-            )
-            copied += 1
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    return YoutubeWatchVideoConvertOut(
-        video_id=target.id,
-        created=created,
-        playlists_linked=len(new_links),
-        playlists_removed=len(stale_links),
-        timestamps_copied=copied,
-        timestamps_updated=updated_stamps,
-    )
 
 
 @router.delete("/{video_id}", status_code=status.HTTP_204_NO_CONTENT)

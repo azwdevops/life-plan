@@ -10,9 +10,6 @@ from core.utils_azw_lyrics_scraper import extract_lyrics_title_and_labels
 from models.azw_lyrics import AzwLyricsBlog, AzwLyricsLabel, AzwLyricsLyrics, azw_lyrics_lyrics_labels
 from models.azw_lyrics_playlists import (
     AzwLyricsPlaylist,
-    AzwLyricsVideo,
-    AzwLyricsVideoTimestamp,
-    azw_lyrics_playlist_videos,
 )
 from models.user import User
 from schemas.azw_lyrics import (
@@ -100,10 +97,6 @@ def delete_blog(
     try:
         label_ids = [row.id for row in db.query(AzwLyricsLabel.id).filter(AzwLyricsLabel.blog_id == blog_id).all()]
         lyrics_ids = [row.id for row in db.query(AzwLyricsLyrics.id).filter(AzwLyricsLyrics.blog_id == blog_id).all()]
-        video_ids = [row.id for row in db.query(AzwLyricsVideo.id).filter(AzwLyricsVideo.blog_id == blog_id).all()]
-        playlist_ids = [
-            row.id for row in db.query(AzwLyricsPlaylist.id).filter(AzwLyricsPlaylist.blog_id == blog_id).all()
-        ]
 
         if lyrics_ids or label_ids:
             db.execute(
@@ -114,23 +107,11 @@ def delete_blog(
                     )
                 )
             )
-        if playlist_ids or video_ids:
-            db.execute(
-                azw_lyrics_playlist_videos.delete().where(
-                    or_(
-                        azw_lyrics_playlist_videos.c.playlist_id.in_(playlist_ids),
-                        azw_lyrics_playlist_videos.c.video_id.in_(video_ids),
-                    )
-                )
-            )
-        if video_ids:
-            db.query(AzwLyricsVideoTimestamp).filter(AzwLyricsVideoTimestamp.video_id.in_(video_ids)).delete(
-                synchronize_session=False
-            )
 
         db.query(AzwLyricsLyrics).filter(AzwLyricsLyrics.blog_id == blog_id).delete(synchronize_session=False)
-        db.query(AzwLyricsVideo).filter(AzwLyricsVideo.blog_id == blog_id).delete(synchronize_session=False)
-        db.query(AzwLyricsPlaylist).filter(AzwLyricsPlaylist.blog_id == blog_id).delete(synchronize_session=False)
+        db.query(AzwLyricsPlaylist).filter(AzwLyricsPlaylist.blog_id == blog_id).update(
+            {AzwLyricsPlaylist.blog_id: None}, synchronize_session=False
+        )
         db.query(AzwLyricsLabel).filter(AzwLyricsLabel.blog_id == blog_id).delete(synchronize_session=False)
         db.delete(blog)
         db.commit()

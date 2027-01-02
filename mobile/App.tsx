@@ -10,18 +10,20 @@ import { PlaylistsScreen } from './src/screens/PlaylistsScreen';
 import { BeatsScreen } from './src/screens/BeatsScreen';
 import { IdeasScreen } from './src/screens/IdeasScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { AppListenerScreen } from './src/screens/AppListenerScreen';
 import { LeftSidebar } from './src/components/LeftSidebar';
 import { QuickDictateModal } from './src/components/QuickDictateModal';
 import { runScreenBackHandler } from './src/screenBackHandler';
 import { HeaderActionProvider, useHeaderActionContext } from './src/contexts/HeaderActionContext';
 import { AuthProvider } from './src/contexts/AuthContext';
 
-type Route = 'tasks' | 'alarms' | 'nightListener' | 'tunes' | 'playlists' | 'beats' | 'ideas' | 'settings';
+type Route = 'tasks' | 'alarms' | 'nightListener' | 'appListener' | 'tunes' | 'playlists' | 'beats' | 'ideas' | 'settings';
 
 const SIDEBAR_ITEMS: { key: Route; label: string; icon: string; color: keyof typeof colors.light }[] = [
   { key: 'tasks', label: 'Tasks', icon: '☑', color: 'accent' },
   { key: 'alarms', label: 'Alarms', icon: '⏰', color: 'secondary' },
   { key: 'nightListener', label: 'Night Listener', icon: '🎙', color: 'accent' },
+  { key: 'appListener', label: 'App Listener', icon: '🎧', color: 'secondary' },
   { key: 'tunes', label: 'Tune Recorder', icon: '🎼', color: 'secondary' },
   { key: 'playlists', label: 'Playlists', icon: '🎵', color: 'secondary' },
   { key: 'beats', label: 'Beats', icon: '🥁', color: 'accent' },
@@ -120,6 +122,8 @@ function AppContent() {
           <AudioScheduleScreen />
         ) : route === 'nightListener' ? (
           <RecordingsScreen />
+        ) : route === 'appListener' ? (
+          <AppListenerScreen />
         ) : route === 'tunes' ? (
           <TuneRecorderScreen />
         ) : route === 'playlists' ? (

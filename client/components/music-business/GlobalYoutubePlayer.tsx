@@ -3,11 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useYoutubePlayer } from "@/contexts/YoutubePlayerContext";
-import { useSaveYoutubeWatchPosition } from "@/lib/hooks/use-youtube-watch-videos";
-import { toWatchedPercent } from "@/lib/api/youtube-watch-videos";
 import { getYoutubeWatchVideo } from "@/lib/api/youtube-watch-videos";
-import { fetchYoutubeVideo } from "@/lib/api/youtube-media";
-import { useSaveYoutubeVideoPosition } from "@/lib/hooks/use-youtube-media";
 import { useAuth } from "@/lib/hooks/use-auth";
 import { YoutubePlayer } from "./YoutubePlayer";
 
@@ -49,10 +45,10 @@ export function GlobalYoutubePlayer() {
     expand,
     handleVideoEnded,
     setIsPlaying,
+    recordPosition,
+    queue,
   } = useYoutubePlayer();
   const { token } = useAuth();
-  const { mutate: saveWatchPosition } = useSaveYoutubeWatchPosition();
-  const { mutate: saveMediaPosition } = useSaveYoutubeVideoPosition();
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
   const miniPosRef = useRef<Pos | null>(null);
@@ -70,8 +66,8 @@ export function GlobalYoutubePlayer() {
     timeRef.current = 0;
     durationRef.current = 0;
   }, [sessionNonce]);
-  const sessionScope = session?.scope ?? null;
   const sessionId = session?.id ?? null;
+  const hasInitial = Boolean(session?.initial);
 
   useEffect(() => {
     setMounted(true);
@@ -92,23 +88,13 @@ export function GlobalYoutubePlayer() {
   }, []);
 
   useEffect(() => {
-    if (sessionScope === null || sessionId === null || sessionNonce === null || !token) return;
+    if (hasInitial || sessionId === null || sessionNonce === null || !token) return;
     let cancelled = false;
-    const request =
-      sessionScope === "watch"
-        ? getYoutubeWatchVideo(token, sessionId).then((video) => ({
-            youtubeId: video.youtube_video_id,
-            resume: video.resume_seconds,
-          }))
-        : fetchYoutubeVideo(token, sessionId).then((video) => {
-            if (!video.youtube_id) throw new Error("Video has no YouTube id");
-            return { youtubeId: video.youtube_id, resume: video.resume_seconds };
-          });
-    request
+    getYoutubeWatchVideo(token, sessionId)
       .then((video) => {
         if (cancelled) return;
         setFailedNonce(null);
-        setLoadedVideo({ nonce: sessionNonce, ...video });
+        setLoadedVideo({ nonce: sessionNonce, youtubeId: video.youtube_video_id, resume: video.resume_seconds });
       })
       .catch(() => {
         if (!cancelled) setFailedNonce(sessionNonce);
@@ -116,7 +102,7 @@ export function GlobalYoutubePlayer() {
     return () => {
       cancelled = true;
     };
-  }, [sessionScope, sessionId, sessionNonce, token]);
+  }, [hasInitial, sessionId, sessionNonce, token]);
 
   useEffect(() => {
     if (!slotElement || !session) {
@@ -184,9 +170,10 @@ export function GlobalYoutubePlayer() {
   if (!mounted || !session) return null;
 
   const playable =
-    loadedVideo && loadedVideo.nonce === session.nonce
+    session.initial ??
+    (loadedVideo && loadedVideo.nonce === session.nonce
       ? { youtubeId: loadedVideo.youtubeId, start: loadedVideo.resume }
-      : null;
+      : null);
 
   const isInline = slotElement !== null;
   const loadFailed = failedNonce === session.nonce && !playable;
@@ -267,14 +254,7 @@ export function GlobalYoutubePlayer() {
                 else if (state === PLAYER_STATE_PAUSED || state === PLAYER_STATE_ENDED) setIsPlaying(false);
                 if (state === PLAYER_STATE_ENDED && handleVideoEnded()) return;
                 if (state !== PLAYER_STATE_PAUSED && state !== PLAYER_STATE_ENDED) return;
-                const ended = state === PLAYER_STATE_ENDED;
-                const position = { id: session.id, seconds: ended ? 0 : seconds };
-                if (session.scope === "watch") {
-                  const percent = ended ? 100 : toWatchedPercent(seconds, durationRef.current);
-                  saveWatchPosition({ ...position, percent });
-                } else {
-                  saveMediaPosition(position);
-                }
+                recordPosition(seconds, state === PLAYER_STATE_ENDED);
               }}
             />
           ) : (
@@ -288,7 +268,7 @@ export function GlobalYoutubePlayer() {
       <Dialog isOpen={confirmCloseOpen} onClose={cancelClose} title="Close video?" size="sm" variant="danger">
         <p className="text-sm text-zinc-700 dark:text-zinc-300">
           Close &quot;{session.title}&quot;?
-          {" Your current position will be saved."}
+          {queue ? " This ends play all." : " Your current position will be saved."}
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <button

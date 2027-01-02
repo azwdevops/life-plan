@@ -1,31 +1,32 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { DropdownMenu } from "@/components/DropdownMenu";
 import { RightDrawer } from "@/components/RightDrawer";
 import { usePageHeaderActions } from "@/contexts/PageHeaderActionsContext";
 import { useYoutubePlayer } from "@/contexts/YoutubePlayerContext";
 import {
-  useCreateYoutubePlaylist,
-  useDeleteYoutubePlaylist,
-  useUpdateYoutubePlaylist,
-} from "@/lib/hooks/use-youtube-media";
-import {
-  useConvertYoutubeWatchVideo,
+  useCreateYoutubeWatchPlaylist,
   useCreateYoutubeWatchVideo,
+  useDeleteYoutubeWatchPlaylist,
   useDeleteYoutubeWatchVideo,
+  useLoadYoutubeQueueTimestamps,
+  useUpdateYoutubeWatchPlaylist,
   useUpdateYoutubeWatchVideo,
   useYoutubeWatchPlaylists,
-  useYoutubeWatchPlaylistVideos,
   useYoutubeWatchVideos,
 } from "@/lib/hooks/use-youtube-watch-videos";
 import type { YoutubeWatchPlaylist, YoutubeWatchVideo } from "@/lib/api/youtube-watch-videos";
-import { YoutubeActionsMenu } from "./YoutubeActionsMenu";
+import { formatTime } from "@/lib/time";
+import { buildQueue } from "@/lib/timestamp-queue";
+import { BulkPlaylistDrawer } from "./BulkPlaylistDrawer";
+import { PlaylistFilterDrawer } from "./PlaylistFilterDrawer";
+import { GoToTime, PlayQueueBar } from "./YoutubePlayerControls";
 import { YoutubePlayerSlot } from "./YoutubePlayerSlot";
 import { YoutubeVideoTimestamps } from "./YoutubeVideoTimestamps";
 
-type Tab = "videos" | "playlists";
+const PLAYLIST_FILTER_KEY = "youtubeVideosPlaylistFilter";
 
 const inputClass =
   "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100";
@@ -38,18 +39,17 @@ const primaryButtonClass =
 const toolbarButtonClass =
   "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700";
 
-function formatClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(safe / 3600);
-  const minutes = Math.floor((safe % 3600) / 60);
-  const seconds = safe % 60;
-  const mm = String(minutes).padStart(hours > 0 ? 2 : 1, "0");
-  const ss = String(seconds).padStart(2, "0");
-  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
 function thumbnailUrl(youtubeVideoId: string): string {
   return `https://img.youtube.com/vi/${youtubeVideoId}/mqdefault.jpg`;
+}
+
+function readStoredPlaylistFilter(): number[] | null {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(PLAYLIST_FILTER_KEY) ?? "null");
+    return Array.isArray(parsed) && parsed.every((id) => typeof id === "number") ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 function ErrorNote({ message }: { message: string | null }) {
@@ -172,8 +172,8 @@ interface PlaylistFormDrawerProps {
 }
 
 function PlaylistFormDrawer({ open, editing, onClose }: PlaylistFormDrawerProps) {
-  const createMutation = useCreateYoutubePlaylist();
-  const updateMutation = useUpdateYoutubePlaylist();
+  const createMutation = useCreateYoutubeWatchPlaylist();
+  const updateMutation = useUpdateYoutubeWatchPlaylist();
   const [name, setName] = useState(editing?.name ?? "");
   const [description, setDescription] = useState(editing?.description ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -189,7 +189,7 @@ function PlaylistFormDrawer({ open, editing, onClose }: PlaylistFormDrawerProps)
     try {
       if (editing) {
         await updateMutation.mutateAsync({
-          playlistId: editing.id,
+          id: editing.id,
           data: { name: name.trim(), description },
         });
       } else {
@@ -202,7 +202,7 @@ function PlaylistFormDrawer({ open, editing, onClose }: PlaylistFormDrawerProps)
   };
 
   return (
-    <RightDrawer open={open} onClose={onClose} title={editing ? "Edit playlist" : "New playlist"}>
+    <RightDrawer open={open} onClose={onClose} title={editing ? "Edit playlist" : "New playlist"} stackLevel={1}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <label htmlFor="watch-playlist-name" className={labelClass}>
@@ -241,11 +241,12 @@ function PlaylistFormDrawer({ open, editing, onClose }: PlaylistFormDrawerProps)
 
 interface InlinePlayerProps {
   videoId: number;
+  video?: YoutubeWatchVideo;
   title: string;
   onClose: () => void;
 }
 
-function InlinePlayer({ videoId, title, onClose }: InlinePlayerProps) {
+function InlinePlayer({ videoId, video, title, onClose }: InlinePlayerProps) {
   const { getCurrentTime } = useYoutubePlayer();
   const [timestampFilter, setTimestampFilter] = useState("");
 
@@ -275,15 +276,18 @@ function InlinePlayer({ videoId, title, onClose }: InlinePlayerProps) {
           </button>
         </div>
       </div>
+      <div className="mb-3 flex flex-col gap-2">
+        <PlayQueueBar />
+        <GoToTime />
+      </div>
       <div className="flex flex-col gap-4 lg:flex-row">
         <YoutubePlayerSlot
-          scope="watch"
           id={videoId}
           className="aspect-video w-full flex-1 overflow-hidden rounded-lg bg-black lg:min-w-0 lg:flex-[3]"
         />
         <YoutubeVideoTimestamps
           videoId={videoId}
-          scope="watch"
+          video={video}
           filterQuery={timestampFilter}
           getCurrentTime={getCurrentTime}
         />
@@ -298,21 +302,25 @@ export function YoutubeVideosPanel() {
   const videosQuery = useYoutubeWatchVideos();
   const playlistsQuery = useYoutubeWatchPlaylists();
   const deleteVideoMutation = useDeleteYoutubeWatchVideo();
-  const deletePlaylistMutation = useDeleteYoutubePlaylist();
-  const convertMutation = useConvertYoutubeWatchVideo();
+  const deletePlaylistMutation = useDeleteYoutubeWatchPlaylist();
 
-  const [activeTab, setActiveTab] = useState<Tab>("videos");
-  const [selectedPlaylist, setSelectedPlaylist] = useState<YoutubeWatchPlaylist | null>(null);
-  const playlistVideosQuery = useYoutubeWatchPlaylistVideos(selectedPlaylist?.id ?? null);
+  const [selectedPlaylistIds, setSelectedPlaylistIds] = useState<number[] | null>(readStoredPlaylistFilter);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [videoFilter, setVideoFilter] = useState("");
-  const [playlistFilter, setPlaylistFilter] = useState("");
-  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+
+  const changePlaylistFilter = useCallback((next: number[] | null) => {
+    setSelectedPlaylistIds(next);
+    if (next === null) localStorage.removeItem(PLAYLIST_FILTER_KEY);
+    else localStorage.setItem(PLAYLIST_FILTER_KEY, JSON.stringify(next));
+  }, []);
+
+  const closeFilter = useCallback(() => setFilterOpen(false), []);
 
   useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), notice.kind === "error" ? 9000 : 5000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+    if (!playlistsQuery.data || playlistsQuery.isFetching || !selectedPlaylistIds?.length) return;
+    const known = selectedPlaylistIds.filter((id) => playlistsQuery.data.some((playlist) => playlist.id === id));
+    if (known.length !== selectedPlaylistIds.length) changePlaylistFilter(known.length ? known : null);
+  }, [playlistsQuery.data, playlistsQuery.isFetching, selectedPlaylistIds, changePlaylistFilter]);
 
   const [videoFormOpen, setVideoFormOpen] = useState(false);
   const [editingVideo, setEditingVideo] = useState<YoutubeWatchVideo | null>(null);
@@ -321,8 +329,14 @@ export function YoutubeVideosPanel() {
   const [editingPlaylist, setEditingPlaylist] = useState<YoutubeWatchPlaylist | null>(null);
   const [playlistFormKey, setPlaylistFormKey] = useState(0);
 
-  const { session, play, requestClose, closeNow } = useYoutubePlayer();
-  const playing = session?.scope === "watch" ? session : null;
+  const { session: playing, play, requestClose, closeNow, queue, startQueue } = useYoutubePlayer();
+  const queueTimestampsMutation = useLoadYoutubeQueueTimestamps();
+  const [playAllError, setPlayAllError] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedVideoIds, setSelectedVideoIds] = useState<number[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkKey, setBulkKey] = useState(0);
+  const closeBulk = useCallback(() => setBulkOpen(false), []);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const playerSectionRef = useRef<HTMLDivElement>(null);
@@ -368,54 +382,80 @@ export function YoutubeVideosPanel() {
   usePageHeaderActions(headerActions);
 
   const playlists = playlistsQuery.data ?? [];
-  const sourceVideos = selectedPlaylist ? playlistVideosQuery.data ?? [] : videosQuery.data ?? [];
-  const isRefreshing =
-    videosQuery.isFetching || playlistsQuery.isFetching || (selectedPlaylist !== null && playlistVideosQuery.isFetching);
+  const videos = videosQuery.data ?? [];
+  const isRefreshing = videosQuery.isFetching || playlistsQuery.isFetching;
+  const selectedPlaylistNames = playlists
+    .filter((playlist) => selectedPlaylistIds?.includes(playlist.id))
+    .map((playlist) => playlist.name);
 
-  const visibleVideos = useMemo(() => {
-    const term = videoFilter.trim().toLowerCase();
-    if (!term) return sourceVideos;
-    return sourceVideos.filter((video) => video.name.toLowerCase().includes(term));
-  }, [sourceVideos, videoFilter]);
+  const playlistVideos =
+    selectedPlaylistIds === null
+      ? videos
+      : videos.filter((video) => video.playlists.some((playlist) => selectedPlaylistIds.includes(playlist.id)));
+  const searchTerm = videoFilter.trim().toLowerCase();
+  const visibleVideos = searchTerm
+    ? playlistVideos.filter((video) => video.name.toLowerCase().includes(searchTerm))
+    : playlistVideos;
 
-  const visiblePlaylists = useMemo(() => {
-    const term = playlistFilter.trim().toLowerCase();
-    if (!term) return playlists;
-    return playlists.filter((playlist) => playlist.name.toLowerCase().includes(term));
-  }, [playlists, playlistFilter]);
+  const emptyMessage =
+    videos.length === 0
+      ? "No videos yet. Use the menu in the header to add one."
+      : selectedPlaylistIds?.length === 0
+        ? "No playlist selected."
+        : playlistVideos.length === 0
+          ? "No videos in the selected playlists."
+          : visibleVideos.length === 0
+            ? "No videos match your search."
+            : null;
+
+  const selectedVideos = videos.filter((video) => selectedVideoIds.includes(video.id));
+  const allShownSelected =
+    visibleVideos.length > 0 && visibleVideos.every((video) => selectedVideoIds.includes(video.id));
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedVideoIds([]);
+    setBulkOpen(false);
+  };
+
+  const toggleVideoSelected = (id: number) => {
+    setSelectedVideoIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllShown = () => {
+    const shownIds = visibleVideos.map((video) => video.id);
+    setSelectedVideoIds((prev) =>
+      allShownSelected
+        ? prev.filter((id) => !shownIds.includes(id))
+        : [...prev, ...shownIds.filter((id) => !prev.includes(id))]
+    );
+  };
+
+  const openBulk = () => {
+    setBulkKey((k) => k + 1);
+    setBulkOpen(true);
+  };
+
+  const playAll = async () => {
+    setPlayAllError(null);
+    try {
+      const rows = await queueTimestampsMutation.mutateAsync(visibleVideos.map((video) => video.id));
+      const items = buildQueue(visibleVideos, rows);
+      if (items.length === 0) setPlayAllError("The videos shown have no timestamps.");
+      else startQueue(items);
+    } catch (err) {
+      setPlayAllError(err instanceof Error ? err.message : "Failed to load timestamps");
+    }
+  };
 
   const refresh = () => {
     if (playing) closeNow();
-    setNotice(null);
     void videosQuery.refetch();
     void playlistsQuery.refetch();
-    if (selectedPlaylist) void playlistVideosQuery.refetch();
   };
 
   const startPlaying = (video: YoutubeWatchVideo) => {
-    setNotice(null);
-    play({ scope: "watch", id: video.id, title: video.name });
-  };
-
-  const copyToPermanent = async (video: YoutubeWatchVideo) => {
-    setNotice(null);
-    try {
-      const result = await convertMutation.mutateAsync(video.id);
-      if (result.created) {
-        const details = `${result.timestamps_copied} timestamp${result.timestamps_copied === 1 ? "" : "s"}, ${result.playlists_linked} playlist${result.playlists_linked === 1 ? "" : "s"}`;
-        setNotice({ kind: "success", text: `Copied "${video.name}" to Playlists & Videos (${details}).` });
-      } else {
-        setNotice({
-          kind: "success",
-          text: `Updated "${video.name}" in Playlists & Videos: ${result.playlists_linked} playlist${result.playlists_linked === 1 ? "" : "s"} added, ${result.playlists_removed} removed, ${result.timestamps_copied} timestamp${result.timestamps_copied === 1 ? "" : "s"} added, ${result.timestamps_updated} updated.`,
-        });
-      }
-    } catch (err) {
-      setNotice({
-        kind: "error",
-        text: `Could not copy "${video.name}" to Playlists & Videos${err instanceof Error && err.message ? `: ${err.message}` : "."}`,
-      });
-    }
+    play({ id: video.id, title: video.name });
   };
 
   const confirmDelete = async () => {
@@ -424,10 +464,9 @@ export function YoutubeVideosPanel() {
     try {
       if (deleting.kind === "video") {
         await deleteVideoMutation.mutateAsync(deleting.id);
-        if (playing?.id === deleting.id) closeNow();
+        if (playing?.id === deleting.id || queue?.items.some((item) => item.videoId === deleting.id)) closeNow();
       } else {
         await deletePlaylistMutation.mutateAsync(deleting.id);
-        if (selectedPlaylist?.id === deleting.id) setSelectedPlaylist(null);
       }
       setDeleting(null);
     } catch (err) {
@@ -436,27 +475,26 @@ export function YoutubeVideosPanel() {
   };
 
   const deletePending = deleteVideoMutation.isPending || deletePlaylistMutation.isPending;
-  const gridLoading = selectedPlaylist ? playlistVideosQuery.isLoading : videosQuery.isLoading;
-  const gridError = selectedPlaylist ? playlistVideosQuery.error : videosQuery.error;
 
   return (
     <div className="flex flex-col gap-4 px-4 py-4 md:px-6">
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setActiveTab(activeTab === "videos" ? "playlists" : "videos")}
-          title={activeTab === "videos" ? "Show playlists" : "Show videos"}
-          aria-label={activeTab === "videos" ? "Show playlists" : "Show videos"}
-          className={`${toolbarButtonClass} text-blue-600 dark:text-blue-400`}
+          onClick={() => setFilterOpen(true)}
+          title="Filter by playlist"
+          aria-label="Filter by playlist"
+          className={`${toolbarButtonClass} relative ${
+            selectedPlaylistIds === null ? "" : "text-blue-600 dark:text-blue-400"
+          }`}
         >
-          {activeTab === "videos" ? (
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h8m4 0l5 3-5 3v-6z" />
-            </svg>
-          ) : (
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-            </svg>
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4h18l-7 8v6l-4 2v-8L3 4z" />
+          </svg>
+          {selectedPlaylistIds !== null && (
+            <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-xs font-semibold text-white">
+              {selectedPlaylistIds.length}
+            </span>
           )}
         </button>
         <button
@@ -484,208 +522,209 @@ export function YoutubeVideosPanel() {
         </button>
         <input
           type="search"
-          value={activeTab === "videos" ? videoFilter : playlistFilter}
-          onChange={(e) => (activeTab === "videos" ? setVideoFilter(e.target.value) : setPlaylistFilter(e.target.value))}
-          placeholder={activeTab === "videos" ? "Search videos..." : "Search playlists..."}
-          className={inputClass}
-          aria-label={activeTab === "videos" ? "Search videos" : "Search playlists"}
+          value={videoFilter}
+          onChange={(e) => setVideoFilter(e.target.value)}
+          placeholder="Search videos..."
+          className={`${inputClass} min-w-0`}
+          aria-label="Search videos"
         />
+        <button
+          type="button"
+          onClick={() => void playAll()}
+          disabled={emptyMessage !== null || queueTimestampsMutation.isPending}
+          title="Play all timestamps of the videos shown"
+          aria-label="Play all timestamps"
+          className={toolbarButtonClass}
+        >
+          <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+            <path d="M3 6h11v2H3zM3 11h11v2H3zM3 16h7v2H3zM15 12l7 4.5-7 4.5z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+          title={selectMode ? "Cancel selection" : "Select videos"}
+          aria-label={selectMode ? "Cancel selection" : "Select videos"}
+          aria-pressed={selectMode}
+          className={`${toolbarButtonClass} ${selectMode ? "text-blue-600 dark:text-blue-400" : ""}`}
+        >
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 11l3 3 8-8M20 12v6a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h9" />
+          </svg>
+        </button>
       </div>
 
-      {notice && (
-        <div
-          role={notice.kind === "error" ? "alert" : "status"}
-          className={`fixed bottom-4 left-1/2 z-[210] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-start gap-3 rounded-lg border px-3 py-2.5 text-sm shadow-lg ${
-            notice.kind === "error"
-              ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-              : "border-green-300 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-200"
-          }`}
-        >
-          <span className="min-w-0 flex-1">{notice.text}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="Dismiss"
-            className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
-          >
-            <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+      {playAllError && <ErrorNote message={playAllError} />}
+
+      {selectMode && (
+        <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <input
+            type="checkbox"
+            checked={allShownSelected}
+            onChange={toggleSelectAllShown}
+            className="h-4 w-4 accent-blue-600"
+          />
+          Select all shown
+        </label>
       )}
 
       {playing && (
         <div ref={playerSectionRef}>
           <InlinePlayer
             videoId={playing.id}
+            video={videos.find((video) => video.id === playing.id)}
             title={playing.title}
             onClose={requestClose}
           />
         </div>
       )}
 
-      {activeTab === "videos" && (
-        <>
-          {selectedPlaylist && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="min-w-0 truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                {selectedPlaylist.name} — videos
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSelectedPlaylist(null)}
-                className="text-xs text-blue-600 hover:underline dark:text-blue-400"
-              >
-                Show all videos
-              </button>
-            </div>
-          )}
-          {gridLoading ? (
-            <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">Loading videos...</p>
-          ) : gridError ? (
-            <p className="py-10 text-center text-sm text-red-600 dark:text-red-400">
-              {gridError instanceof Error ? gridError.message : "Failed to load videos"}
-            </p>
-          ) : sourceVideos.length === 0 ? (
-            <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
-              {selectedPlaylist ? "No videos in this playlist yet." : "No videos yet. Use the menu in the header to add one."}
-            </p>
-          ) : visibleVideos.length === 0 ? (
-            <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">No videos match your search.</p>
-          ) : (
-            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {visibleVideos.map((video) => (
-                <li
-                  key={video.id}
-                  className={`relative rounded-lg border bg-white shadow-sm dark:bg-zinc-900 ${
-                    playing?.id === video.id
-                      ? "border-blue-500 ring-1 ring-blue-500"
-                      : "border-zinc-200 dark:border-zinc-700"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => startPlaying(video)}
-                    className="flex w-full items-center gap-3 rounded-lg p-2 pr-12 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800"
-                  >
-                    <img
-                      src={thumbnailUrl(video.youtube_video_id)}
-                      alt=""
-                      loading="lazy"
-                      className="aspect-video w-28 shrink-0 rounded-md bg-zinc-200 object-cover dark:bg-zinc-800"
-                    />
-                    <span className="flex min-w-0 flex-col gap-1">
-                      <span className="line-clamp-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                        {video.name}
-                      </span>
-                      {video.resume_seconds > 0 && (
-                        <span className="text-xs text-blue-600 dark:text-blue-400">
-                          Resumes at {formatClock(video.resume_seconds)}
-                        </span>
-                      )}
-                      {!selectedPlaylist && video.playlists.length > 0 && (
-                        <span className="flex flex-wrap gap-1">
-                          {video.playlists.map((playlist) => (
-                            <span
-                              key={playlist.id}
-                              className="rounded bg-blue-100 px-1.5 py-0.5 text-[0.65rem] text-blue-800 dark:bg-blue-900/50 dark:text-blue-200"
-                            >
-                              {playlist.name}
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                    </span>
-                    {video.watched_percent !== null && (
-                      <span className="ml-auto shrink-0 text-sm font-bold tabular-nums text-green-600 dark:text-green-400">
-                        {video.watched_percent}% watched
-                      </span>
-                    )}
-                  </button>
-                  <div className="absolute right-1 top-1">
-                    <DropdownMenu
-                      overlayOnBody
-                      menuButtonAriaLabel={`Actions for ${video.name}`}
-                      items={[
-                        { label: "Edit", onClick: () => openEditVideo(video) },
-                        {
-                          label: convertMutation.isPending ? "Copying…" : "Copy to Playlists & Videos",
-                          onClick: () => void copyToPermanent(video),
-                        },
-                        {
-                          label: "Delete",
-                          danger: true,
-                          onClick: () => {
-                            setDeleteError(null);
-                            setDeleting({ kind: "video", id: video.id, name: video.name });
-                          },
-                        },
-                      ]}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+      {selectedPlaylistIds !== null && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-sm text-zinc-600 dark:text-zinc-400">
+            {selectedPlaylistNames.length > 0 ? `Showing: ${selectedPlaylistNames.join(", ")}` : "No playlist selected"}
+          </p>
+          <button
+            type="button"
+            onClick={() => changePlaylistFilter(null)}
+            className="shrink-0 text-xs text-blue-600 hover:underline dark:text-blue-400"
+          >
+            Show all
+          </button>
+        </div>
       )}
 
-      {activeTab === "playlists" && (
-        <>
-          {playlistsQuery.isLoading ? (
-            <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">Loading playlists...</p>
-          ) : playlistsQuery.isError ? (
-            <p className="py-10 text-center text-sm text-red-600 dark:text-red-400">
-              {playlistsQuery.error instanceof Error ? playlistsQuery.error.message : "Failed to load playlists"}
-            </p>
-          ) : visiblePlaylists.length === 0 ? (
-            <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
-              {playlistFilter.trim() ? "No playlists match your search." : "No playlists yet."}
-            </p>
-          ) : (
-            <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-              {visiblePlaylists.map((playlist) => (
-                <li
-                  key={playlist.id}
-                  onClick={() => {
-                    setSelectedPlaylist(playlist);
-                    setActiveTab("videos");
-                  }}
-                  className={`min-w-0 cursor-pointer rounded-lg p-3 transition-colors ${
-                    selectedPlaylist?.id === playlist.id
-                      ? "bg-blue-600 text-white"
-                      : "bg-zinc-100 text-zinc-900 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{playlist.name}</p>
-                      {playlist.description && (
-                        <p className="mt-1 line-clamp-2 text-sm opacity-80">{playlist.description}</p>
-                      )}
-                      <p className="mt-1 text-xs opacity-70">{playlist.videos_count} videos</p>
-                    </div>
-                    <YoutubeActionsMenu
-                      items={[
-                        { label: "Edit", onClick: () => openEditPlaylist(playlist) },
-                        {
-                          label: "Delete",
-                          destructive: true,
-                          onClick: () => {
-                            setDeleteError(null);
-                            setDeleting({ kind: "playlist", id: playlist.id, name: playlist.name });
-                          },
-                        },
-                      ]}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+      {videosQuery.isLoading ? (
+        <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">Loading videos...</p>
+      ) : videosQuery.error ? (
+        <p className="py-10 text-center text-sm text-red-600 dark:text-red-400">
+          {videosQuery.error instanceof Error ? videosQuery.error.message : "Failed to load videos"}
+        </p>
+      ) : emptyMessage ? (
+        <p className="py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">{emptyMessage}</p>
+      ) : (
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {visibleVideos.map((video) => (
+            <li
+              key={video.id}
+              className={`relative rounded-lg border bg-white shadow-sm dark:bg-zinc-900 ${
+                (selectMode ? selectedVideoIds.includes(video.id) : playing?.id === video.id)
+                  ? "border-blue-500 ring-1 ring-blue-500"
+                  : "border-zinc-200 dark:border-zinc-700"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => (selectMode ? toggleVideoSelected(video.id) : startPlaying(video))}
+                aria-pressed={selectMode ? selectedVideoIds.includes(video.id) : undefined}
+                className="flex w-full items-center gap-3 rounded-lg p-2 pr-12 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800"
+              >
+                {selectMode && (
+                  <input
+                    type="checkbox"
+                    checked={selectedVideoIds.includes(video.id)}
+                    readOnly
+                    tabIndex={-1}
+                    aria-hidden
+                    className="pointer-events-none h-4 w-4 shrink-0 accent-blue-600"
+                  />
+                )}
+                <img
+                  src={thumbnailUrl(video.youtube_video_id)}
+                  alt=""
+                  loading="lazy"
+                  className="aspect-video w-28 shrink-0 rounded-md bg-zinc-200 object-cover dark:bg-zinc-800"
+                />
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="line-clamp-2 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    {video.name}
+                  </span>
+                  {video.resume_seconds > 0 && (
+                    <span className="text-xs text-blue-600 dark:text-blue-400">
+                      Resumes at {formatTime(video.resume_seconds)}
+                    </span>
+                  )}
+                  {video.playlists.length > 0 && (
+                    <span className="flex flex-wrap gap-1">
+                      {video.playlists.map((playlist) => (
+                        <span
+                          key={playlist.id}
+                          className="rounded bg-blue-100 px-1.5 py-0.5 text-[0.65rem] text-blue-800 dark:bg-blue-900/50 dark:text-blue-200"
+                        >
+                          {playlist.name}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </span>
+                {video.watched_percent !== null && (
+                  <span className="ml-auto shrink-0 text-sm font-bold tabular-nums text-green-600 dark:text-green-400">
+                    {video.watched_percent}% watched
+                  </span>
+                )}
+              </button>
+              <div className={selectMode ? "hidden" : "absolute right-1 top-1"}>
+                <DropdownMenu
+                  overlayOnBody
+                  menuButtonAriaLabel={`Actions for ${video.name}`}
+                  items={[
+                    { label: "Edit", onClick: () => openEditVideo(video) },
+                    {
+                      label: "Delete",
+                      danger: true,
+                      onClick: () => {
+                        setDeleteError(null);
+                        setDeleting({ kind: "video", id: video.id, name: video.name });
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+
+      {selectMode && (
+        <div className="sticky bottom-3 flex gap-2 rounded-xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+          <button
+            type="button"
+            onClick={exitSelectMode}
+            className="rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            Cancel
+          </button>
+          <button type="button" onClick={openBulk} disabled={selectedVideos.length === 0} className={primaryButtonClass}>
+            Playlists ({selectedVideos.length} video{selectedVideos.length === 1 ? "" : "s"})
+          </button>
+        </div>
+      )}
+
+      <BulkPlaylistDrawer
+        key={`bulk-${bulkKey}`}
+        open={bulkOpen}
+        onClose={closeBulk}
+        onSaved={exitSelectMode}
+        onAdd={openAddPlaylist}
+        playlists={playlists}
+        videos={selectedVideos}
+      />
+
+      <PlaylistFilterDrawer
+        open={filterOpen}
+        onClose={closeFilter}
+        playlists={playlists}
+        isLoading={playlistsQuery.isLoading}
+        error={playlistsQuery.error}
+        selectedIds={selectedPlaylistIds}
+        onChange={changePlaylistFilter}
+        onAdd={openAddPlaylist}
+        onEdit={openEditPlaylist}
+        onDelete={(playlist) => {
+          setDeleteError(null);
+          setDeleting({ kind: "playlist", id: playlist.id, name: playlist.name });
+        }}
+      />
 
       <VideoFormDrawer
         key={`video-${videoFormKey}`}

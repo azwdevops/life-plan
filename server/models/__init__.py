@@ -75,9 +75,6 @@ from models.ops_guardian_backup import OpsGuardianDatabaseBackup, OpsGuardianFil
 from models.azw_lyrics import AzwLyricsBlog, AzwLyricsLabel, AzwLyricsLyrics, azw_lyrics_lyrics_labels
 from models.azw_lyrics_playlists import (
     AzwLyricsPlaylist,
-    AzwLyricsVideo,
-    AzwLyricsVideoTimestamp,
-    azw_lyrics_playlist_videos,
 )
 from models.leetcode import LeetCodeQuestion, LeetCodeDifficulty, LeetCodeAlgorithm
 

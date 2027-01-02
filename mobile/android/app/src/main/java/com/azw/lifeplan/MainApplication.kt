@@ -19,6 +19,7 @@ class MainApplication : Application(), ReactApplication {
           add(SoundRecorderPackage())
           add(TuneRecorderPackage())
           add(FolderPlaylistPackage())
+          add(AppListenerPackage())
         },
     )
   }

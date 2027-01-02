@@ -33,15 +33,6 @@ export interface YoutubeWatchPlaylist {
   updated_at: string | null;
 }
 
-export interface YoutubeWatchConvertResult {
-  video_id: number;
-  created: boolean;
-  playlists_linked: number;
-  playlists_removed: number;
-  timestamps_copied: number;
-  timestamps_updated: number;
-}
-
 export interface YoutubeWatchTimestamp {
   id: number;
   name: string;
@@ -130,25 +121,41 @@ export async function getYoutubeWatchPlaylists(token: string): Promise<YoutubeWa
   return response.json();
 }
 
-export async function getYoutubeWatchPlaylistVideos(
+export interface YoutubeWatchPlaylistInput {
+  name: string;
+  description?: string | null;
+}
+
+export async function createYoutubeWatchPlaylist(
   token: string,
-  playlistId: number
-): Promise<YoutubeWatchVideo[]> {
-  const response = await fetch(`${BASE}/playlists/${playlistId}/videos`, {
+  data: YoutubeWatchPlaylistInput
+): Promise<YoutubeWatchPlaylist> {
+  const response = await fetch(`${BASE}/playlists`, {
+    method: "POST",
     headers: headers(token),
-    cache: "no-store",
+    body: JSON.stringify(data),
   });
-  await throwOnError(response, "Failed to fetch playlist videos");
+  await throwOnError(response, "Failed to create playlist");
   return response.json();
 }
 
-export async function convertYoutubeWatchVideo(
+export async function updateYoutubeWatchPlaylist(
   token: string,
-  id: number
-): Promise<YoutubeWatchConvertResult> {
-  const response = await fetch(`${BASE}/${id}/convert`, { method: "POST", headers: headers(token) });
-  await throwOnError(response, "Failed to copy video");
+  id: number,
+  data: YoutubeWatchPlaylistInput
+): Promise<YoutubeWatchPlaylist> {
+  const response = await fetch(`${BASE}/playlists/${id}`, {
+    method: "PUT",
+    headers: headers(token),
+    body: JSON.stringify(data),
+  });
+  await throwOnError(response, "Failed to update playlist");
   return response.json();
+}
+
+export async function deleteYoutubeWatchPlaylist(token: string, id: number): Promise<void> {
+  const response = await fetch(`${BASE}/playlists/${id}`, { method: "DELETE", headers: headers(token) });
+  await throwOnError(response, "Failed to delete playlist");
 }
 
 export async function getYoutubeWatchTimestamps(token: string, id: number): Promise<YoutubeWatchTimestamp[]> {
@@ -196,4 +203,33 @@ export async function bulkDeleteYoutubeWatchTimestamps(token: string, ids: numbe
     body: JSON.stringify({ ids }),
   });
   await throwOnError(response, "Failed to delete timestamps");
+}
+
+export interface YoutubeQueueTimestamp extends YoutubeWatchTimestamp {
+  video_id: number;
+}
+
+export async function getYoutubeQueueTimestamps(token: string, videoIds: number[]): Promise<YoutubeQueueTimestamp[]> {
+  const response = await fetch(`${BASE}/timestamps/queue`, {
+    method: "POST",
+    headers: headers(token),
+    body: JSON.stringify({ video_ids: videoIds }),
+  });
+  await throwOnError(response, "Failed to load timestamps");
+  return response.json();
+}
+
+export interface YoutubeBulkPlaylistInput {
+  video_ids: number[];
+  add_playlist_ids: number[];
+  remove_playlist_ids: number[];
+}
+
+export async function bulkUpdateYoutubeWatchPlaylists(token: string, data: YoutubeBulkPlaylistInput): Promise<void> {
+  const response = await fetch(`${BASE}/bulk-playlists`, {
+    method: "POST",
+    headers: headers(token),
+    body: JSON.stringify(data),
+  });
+  await throwOnError(response, "Failed to update playlists");
 }

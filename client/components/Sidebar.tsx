@@ -130,7 +130,6 @@ export function Sidebar({ isOpen, onClose, isLoggedIn = false }: SidebarProps) {
     musicBusiness: [
       { icon: "📺", label: "YouTube", href: "/music-business/youtube" },
       { icon: "🎬", label: "YouTube Videos", href: "/music-business/videos" },
-      { icon: "🎞️", label: "Playlists & Videos", href: "/music-business/playlists-videos" },
       { icon: "📣", label: "Video Promotion", href: "/music-business/promotion" },
       { icon: "📚", label: "Published Books", href: "/music-business/books" },
     ] as Array<{ icon: string; label: string; href: string }>,

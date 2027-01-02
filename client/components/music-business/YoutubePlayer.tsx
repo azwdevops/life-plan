@@ -27,11 +27,13 @@ interface YouTubePlayerInstance {
   pauseVideo: () => void;
   getCurrentTime: () => number;
   getDuration: () => number;
+  loadVideoById: (options: { videoId: string; startSeconds?: number }) => void;
   destroy: () => void;
 }
 
 export interface YoutubePlayerHandle {
   seekAndPlay: (seconds: number) => void;
+  loadVideo: (videoId: string, startSeconds: number) => void;
   skipBy: (seconds: number) => void;
   pause: () => void;
   resume: () => void;
@@ -83,6 +85,9 @@ export const YoutubePlayer = forwardRef<YoutubePlayerHandle, Props>(function You
       seekAndPlay: (seconds: number) => {
         playerRef.current?.seekTo(Math.max(0, seconds), true);
         playerRef.current?.playVideo();
+      },
+      loadVideo: (nextVideoId: string, start: number) => {
+        playerRef.current?.loadVideoById({ videoId: nextVideoId, startSeconds: Math.max(0, start) });
       },
       pause: () => {
         playerRef.current?.pauseVideo();

@@ -21,7 +21,6 @@ class AzwLyricsBlog(Base):
     labels = relationship("AzwLyricsLabel", back_populates="blog")
     lyrics = relationship("AzwLyricsLyrics", back_populates="blog")
     playlists = relationship("AzwLyricsPlaylist", back_populates="blog")
-    videos = relationship("AzwLyricsVideo", back_populates="blog")
 
 
 class AzwLyricsLabel(Base):

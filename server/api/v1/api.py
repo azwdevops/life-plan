@@ -39,7 +39,6 @@ from api.v1.endpoints import (
     ops_guardian_issues,
     ops_guardian_backup,
     azw_lyrics,
-    youtube_media,
     leetcode,
     publishing,
 )
@@ -170,11 +169,6 @@ api_router.include_router(
     azw_lyrics.router,
     prefix="/azw-lyrics",
     tags=["azw-lyrics"],
-)
-api_router.include_router(
-    youtube_media.router,
-    prefix="/youtube-media",
-    tags=["youtube-media"],
 )
 api_router.include_router(
     leetcode.router,

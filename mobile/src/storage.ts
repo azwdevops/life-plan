@@ -12,6 +12,7 @@ import type {
   Tune,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
+import type { InstalledApp } from './nativeAppListener';
 
 const TASKS_KEY = 'lifeplan:tasks';
 const TASK_TEMPLATES_KEY = 'lifeplan:task_templates';
@@ -27,6 +28,7 @@ const IDEA_CATEGORIES_KEY = 'lifeplan:idea_categories';
 const IDEA_PENDING_DELETES_KEY = 'lifeplan:idea_pending_deletes';
 const IDEA_LAST_SYNCED_KEY = 'lifeplan:idea_last_synced';
 const TUNES_KEY = 'lifeplan:tunes';
+const APP_LISTENER_APP_KEY = 'lifeplan:app_listener_app';
 
 export interface TrackPlayState {
   lastPositionSeconds: number;
@@ -167,4 +169,13 @@ export async function loadTunes(): Promise<Tune[]> {
 
 export async function saveTunes(tunes: Tune[]): Promise<void> {
   await AsyncStorage.setItem(TUNES_KEY, JSON.stringify(tunes));
+}
+
+export async function loadListenedApp(): Promise<InstalledApp | null> {
+  const raw = await AsyncStorage.getItem(APP_LISTENER_APP_KEY);
+  return raw ? (JSON.parse(raw) as InstalledApp) : null;
+}
+
+export async function saveListenedApp(app: InstalledApp): Promise<void> {
+  await AsyncStorage.setItem(APP_LISTENER_APP_KEY, JSON.stringify(app));
 }

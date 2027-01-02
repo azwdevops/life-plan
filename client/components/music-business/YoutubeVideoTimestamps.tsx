@@ -1,35 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  useYoutubeTimestampMutations,
-  useYoutubeTimestamps,
-  type TimestampScope,
-} from "@/lib/hooks/use-youtube-timestamps";
-import type { YoutubeVideoTimestampApi } from "@/lib/api/youtube-media";
+import { useYoutubeTimestampMutations, useYoutubeTimestamps } from "@/lib/hooks/use-youtube-timestamps";
+import type { YoutubeWatchTimestamp, YoutubeWatchVideo } from "@/lib/api/youtube-watch-videos";
+import { formatTime, parseTime } from "@/lib/time";
+import { buildQueue } from "@/lib/timestamp-queue";
 import { useYoutubePlayer, type LoopMode } from "@/contexts/YoutubePlayerContext";
 import { YoutubeActionsMenu as ActionsMenu } from "./YoutubeActionsMenu";
 
-function formatSecondsAsTime(totalSeconds: number): string {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-  return `${m}:${String(sec).padStart(2, "0")}`;
-}
-
-function parseSecondsListInput(input: string): number[] {
-  const trimmed = input.trim();
-  if (!/^\d+$/.test(trimmed)) return [];
-  return [parseInt(trimmed, 10)];
-}
-
 function parseEndInput(input: string): { value: number | null; valid: boolean } {
-  const trimmed = input.trim();
-  if (!trimmed) return { value: null, valid: true };
-  if (!/^\d+$/.test(trimmed)) return { value: null, valid: false };
-  return { value: parseInt(trimmed, 10), valid: true };
+  if (!input.trim()) return { value: null, valid: true };
+  const value = parseTime(input);
+  return { value, valid: value !== null };
 }
 
 const NEXT_LOOP: Record<LoopMode, LoopMode> = { off: "once", once: "infinite", infinite: "off" };
@@ -52,20 +34,21 @@ function cueKey(rowId: number, sec: number): string {
 
 interface Props {
   videoId: number;
-  scope?: TimestampScope;
+  video?: YoutubeWatchVideo;
   filterQuery?: string;
   getCurrentTime?: () => number;
 }
 
-export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery = "", getCurrentTime }: Props) {
-  const { playSegment, setSegmentLoop, isPlaying, pausePlayback, resumePlayback, stopPlayback } = useYoutubePlayer();
-  const { data: timestamps, isLoading } = useYoutubeTimestamps(scope, videoId);
+export function YoutubeVideoTimestamps({ videoId, video, filterQuery = "", getCurrentTime }: Props) {
+  const { playSegment, setSegmentLoop, isPlaying, pausePlayback, resumePlayback, stopPlayback, queue, startQueue } =
+    useYoutubePlayer();
+  const { data: timestamps, isLoading } = useYoutubeTimestamps(videoId);
   const {
     create: createTimestamp,
     update: updateTimestamp,
     remove: deleteTimestamp,
     bulkRemove: bulkDeleteTimestamps,
-  } = useYoutubeTimestampMutations(scope);
+  } = useYoutubeTimestampMutations();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -76,6 +59,16 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [activePlay, setActivePlay] = useState<{ rowId: number; sec: number } | null>(null);
+  const queueItem = queue ? queue.items[queue.index] : null;
+  const active = queueItem ? { rowId: queueItem.timestampId, sec: queueItem.start } : activePlay;
+
+  const playAll = (ids: number[] | null) => {
+    if (!video || !timestamps) return;
+    const items = buildQueue([video], timestamps.map((row) => ({ ...row, video_id: video.id })));
+    setActivePlay(null);
+    setLoops({});
+    startQueue(ids ? items.filter((item) => ids.includes(item.timestampId)) : items);
+  };
 
   const visibleRows = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
@@ -83,7 +76,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
     if (!q) return timestamps;
     return timestamps.filter((row) => {
       if (row.name.toLowerCase().includes(q)) return true;
-      return row.seconds_list.some((sec) => String(sec).includes(q) || formatSecondsAsTime(sec).toLowerCase().includes(q));
+      return row.seconds_list.some((sec) => String(sec).includes(q) || formatTime(sec).toLowerCase().includes(q));
     });
   }, [timestamps, filterQuery]);
 
@@ -124,15 +117,15 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
     setEndInput("");
   };
 
-  const playCue = (row: YoutubeVideoTimestampApi, sec: number, loop: LoopMode) => {
+  const playCue = (row: YoutubeWatchTimestamp, sec: number, loop: LoopMode) => {
     const end = row.end_seconds !== null && row.end_seconds > sec ? row.end_seconds : null;
     setActivePlay({ rowId: row.id, sec });
     setLoops({ [cueKey(row.id, sec)]: loop });
     playSegment(sec, end, loop);
   };
 
-  const togglePlay = (row: YoutubeVideoTimestampApi, sec: number, loop: LoopMode) => {
-    const isActive = activePlay?.rowId === row.id && activePlay.sec === sec;
+  const togglePlay = (row: YoutubeWatchTimestamp, sec: number, loop: LoopMode) => {
+    const isActive = active?.rowId === row.id && active.sec === sec;
     if (!isActive) {
       playCue(row, sec, loop);
       return;
@@ -141,7 +134,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
       pausePlayback();
       return;
     }
-    const reachedEnd = row.end_seconds !== null && (getCurrentTime?.() ?? 0) >= row.end_seconds - 0.5;
+    const reachedEnd = !queue && row.end_seconds !== null && (getCurrentTime?.() ?? 0) >= row.end_seconds - 0.5;
     if (reachedEnd) playCue(row, sec, loop);
     else resumePlayback();
   };
@@ -152,10 +145,10 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
     setLoops({});
   };
 
-  const cycleLoop = (row: YoutubeVideoTimestampApi, sec: number) => {
+  const cycleLoop = (row: YoutubeWatchTimestamp, sec: number) => {
     const key = cueKey(row.id, sec);
     const next = NEXT_LOOP[loops[key] ?? "off"];
-    if (activePlay?.rowId === row.id && activePlay.sec === sec) {
+    if (!queue && activePlay?.rowId === row.id && activePlay.sec === sec) {
       setLoops({ [key]: next });
       setSegmentLoop(next);
       return;
@@ -171,19 +164,20 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
     setFormOpen(true);
   };
 
-  const openEditForm = (row: YoutubeVideoTimestampApi) => {
+  const openEditForm = (row: YoutubeWatchTimestamp) => {
     setEditingId(row.id);
     setName(row.name);
-    setSecondsInput(String(row.seconds_list[0]));
-    setEndInput(row.end_seconds !== null ? String(row.end_seconds) : "");
+    setSecondsInput(formatTime(row.seconds_list[0]));
+    setEndInput(row.end_seconds !== null ? formatTime(row.end_seconds) : "");
     setFormOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cues = parseSecondsListInput(secondsInput);
+    const start = parseTime(secondsInput);
     const end = parseEndInput(endInput);
-    if (!name.trim() || cues.length === 0 || !end.valid || (end.value !== null && end.value <= cues[0])) return;
+    if (!name.trim() || start === null || !end.valid || (end.value !== null && end.value <= start)) return;
+    const cues = [start];
 
     if (editingId !== null) {
       await updateTimestamp.mutateAsync({
@@ -203,15 +197,15 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
 
   const handlePickNow = () => {
     if (!getCurrentTime) return;
-    setSecondsInput(String(Math.floor(getCurrentTime())));
+    setSecondsInput(formatTime(getCurrentTime()));
   };
 
   const handlePickEndNow = () => {
     if (!getCurrentTime) return;
-    setEndInput(String(Math.floor(getCurrentTime())));
+    setEndInput(formatTime(getCurrentTime()));
   };
 
-  const handleDuplicate = async (row: YoutubeVideoTimestampApi) => {
+  const handleDuplicate = async (row: YoutubeWatchTimestamp) => {
     await createTimestamp.mutateAsync({
       video_id: videoId,
       name: row.name,
@@ -220,14 +214,11 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
     });
   };
 
-  const parsedCues = parseSecondsListInput(secondsInput);
-  const startInvalid = secondsInput.trim() !== "" && parsedCues.length === 0;
-  const startError = /[,;\s]/.test(secondsInput.trim())
-    ? "Only one start time is allowed per timestamp. Remove the extra values."
-    : "Start time must be a whole number of seconds.";
+  const parsedStart = parseTime(secondsInput);
+  const startInvalid = secondsInput.trim() !== "" && parsedStart === null;
   const parsedEnd = parseEndInput(endInput);
   const endInvalid =
-    !parsedEnd.valid || (parsedEnd.value !== null && parsedCues.length > 0 && parsedEnd.value <= parsedCues[0]);
+    !parsedEnd.valid || (parsedEnd.value !== null && parsedStart !== null && parsedEnd.value <= parsedStart);
 
   const handleDelete = async (id: number) => {
     if (!window.confirm("Delete this timestamp?")) return;
@@ -240,13 +231,24 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
       <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
         <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">Timestamps</p>
         {(timestamps?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-            className="rounded px-1.5 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
-          >
-            {selectMode ? "Cancel" : "Select"}
-          </button>
+          <div className="flex items-center gap-1">
+            {!selectMode && video && (
+              <button
+                type="button"
+                onClick={() => playAll(null)}
+                className="rounded px-1.5 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+              >
+                Play all
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+              className="rounded px-1.5 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
+            >
+              {selectMode ? "Cancel" : "Select"}
+            </button>
+          </div>
         )}
       </div>
       {selectMode && (
@@ -260,6 +262,19 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
             />
             All
           </label>
+          {video && (
+            <button
+              type="button"
+              onClick={() => {
+                playAll(selectedVisibleIds);
+                exitSelectMode();
+              }}
+              disabled={selectedVisibleIds.length === 0}
+              className="ml-auto rounded bg-blue-600 px-2 py-0.5 font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Play{selectedVisibleIds.length > 0 ? ` (${selectedVisibleIds.length})` : ""}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleBulkDelete()}
@@ -279,7 +294,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
           </p>
         ) : (
           visibleRows.map((row) => {
-            const rowActive = activePlay?.rowId === row.id;
+            const rowActive = active?.rowId === row.id;
             return (
               <div
                 key={row.id}
@@ -303,13 +318,13 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
                     {row.name}
                     {row.end_seconds !== null && (
                       <span className="ml-1.5 font-mono text-[0.65rem] font-normal tabular-nums text-zinc-500 dark:text-zinc-400">
-                        ends {formatSecondsAsTime(row.end_seconds)}
+                        ends {formatTime(row.end_seconds)}
                       </span>
                     )}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1">
                     {row.seconds_list.map((sec) => {
-                      const cueActive = rowActive && activePlay?.sec === sec;
+                      const cueActive = rowActive && active?.sec === sec;
                       const loop = loops[cueKey(row.id, sec)] ?? "off";
                       const cuePlaying = cueActive && isPlaying;
                       return (
@@ -340,7 +355,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
                                 <path d="M8 5v14l11-7z" />
                               </svg>
                             )}
-                            {formatSecondsAsTime(sec)}
+                            {formatTime(sec)}
                           </button>
                           <button
                             type="button"
@@ -423,8 +438,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
           <div className="flex items-stretch gap-1.5">
             <input
               type="text"
-              inputMode="numeric"
-              placeholder="Start seconds"
+              placeholder="Start (1:23)"
               value={secondsInput}
               onChange={(e) => setSecondsInput(e.target.value)}
               required
@@ -444,12 +458,11 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
               </button>
             )}
           </div>
-          {startInvalid && <p className="text-[0.65rem] text-red-600 dark:text-red-400">{startError}</p>}
+          {startInvalid && <p className="text-[0.65rem] text-red-600 dark:text-red-400">Use a time like 1:23, 1:02:03 or 83.</p>}
           <div className="flex items-stretch gap-1.5">
             <input
               type="text"
-              inputMode="numeric"
-              placeholder="End seconds (optional)"
+              placeholder="End (optional)"
               value={endInput}
               onChange={(e) => setEndInput(e.target.value)}
               aria-invalid={endInvalid}
@@ -470,7 +483,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
           </div>
           {endInvalid && (
             <p className="text-[0.65rem] text-red-600 dark:text-red-400">
-              End time must be a number of seconds after the first start time.
+              End must be a time after the start, like 1:23.
             </p>
           )}
           <div className="flex justify-end gap-1.5">
@@ -479,7 +492,7 @@ export function YoutubeVideoTimestamps({ videoId, scope = "media", filterQuery =
             </button>
             <button
               type="submit"
-              disabled={!name.trim() || parsedCues.length === 0 || startInvalid || endInvalid}
+              disabled={!name.trim() || parsedStart === null || endInvalid}
               className="rounded bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
               Save
